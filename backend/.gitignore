@@ -1,0 +1,33 @@
+# Python / virtual environment
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+venv/
+.env
+.venv/
+.idea/
+.vscode/
+*.env
+.env.*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+.eval_cache/
+
+# Model weights / checkpoints
+*.pth
+*.pt
+*.ckpt
+*.onnx
+app/models/aasist/*.pth
+app/models/ecapa/*.ckpt
+app/models/ecapa/*.txt
+
+# IDE
+.idea/

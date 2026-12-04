@@ -1,0 +1,2 @@
+-keep class com.voiceguard.client.data.model.** { *; }
+-keepattributes Signature,InnerClasses,EnclosingMethod

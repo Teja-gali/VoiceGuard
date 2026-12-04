@@ -1,0 +1,42 @@
+# Environment files (never commit secrets)
+.env
+.env.*
+!.env.example
+
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+.venv/
+venv/
+.pytest_cache/
+.eval_cache/
+backend/storage/
+
+# Node / Vite
+frontend/node_modules/
+frontend/dist/
+
+# Model checkpoints & binaries
+*.pth
+*.pt
+*.ckpt
+*.onnx
+*.safetensors
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# OS / IDE / Logs
+.DS_Store
+Thumbs.db
+*.log
+.idea/
+.vscode/
