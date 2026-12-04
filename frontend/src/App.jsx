@@ -13,20 +13,14 @@ import RegisterPage from './pages/RegisterPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import QuickAnalysisPage from './pages/QuickAnalysisPage';
+import AudioComparisonFeature from './pages/features/AudioComparisonFeature';
+import DashboardPage from './pages/DashboardPage';
+import ReportsPage from './pages/ReportsPage';
 import ResultsPage from './pages/ResultsPage';
 import HistoryPage from './pages/HistoryPage';
 import ProfilePage from './pages/ProfilePage';
 import AboutPage from './pages/AboutPage';
 import ContactPage from './pages/ContactPage';
-
-// Feature Pages
-import FeaturesHubPage from './pages/features/FeaturesHubPage';
-import AiVoiceDetectionFeature from './pages/features/AiVoiceDetectionFeature';
-import GenuineVoiceAnalysisFeature from './pages/features/GenuineVoiceAnalysisFeature';
-import SpeakerVerificationFeature from './pages/features/SpeakerVerificationFeature';
-import AudioComparisonFeature from './pages/features/AudioComparisonFeature';
-import WaveformVisualizationFeature from './pages/features/WaveformVisualizationFeature';
-import SpectrogramAnalysisFeature from './pages/features/SpectrogramAnalysisFeature';
 
 function ScrollToTop() {
   const { pathname, hash } = useLocation();
@@ -71,8 +65,15 @@ export default function App() {
               <Route path="/about" element={<AboutPage />} />
               <Route path="/contact" element={<ContactPage />} />
 
-              {/* Guest-visible feature overview (descriptions only) */}
-              <Route path="/features" element={<FeaturesHubPage />} />
+              {/* Simplified Navigation Redirects for Legacy Feature URLs */}
+              <Route path="/features" element={<Navigate to="/home#features" replace />} />
+              <Route path="/features/ai-voice-detection" element={<Navigate to="/quick-analysis" replace />} />
+              <Route path="/features/genuine-voice-analysis" element={<Navigate to="/quick-analysis" replace />} />
+              <Route path="/features/waveform-visualization" element={<Navigate to="/quick-analysis" replace />} />
+              <Route path="/features/spectrogram-analysis" element={<Navigate to="/quick-analysis" replace />} />
+              <Route path="/features/speaker-verification" element={<Navigate to="/audio-comparison" replace />} />
+              <Route path="/features/audio-comparison" element={<Navigate to="/audio-comparison" replace />} />
+              <Route path="/settings" element={<Navigate to="/profile" replace />} />
 
               {/* Authenticated-only analysis tools & workspace routes */}
               <Route
@@ -80,6 +81,30 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <QuickAnalysisPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/audio-comparison"
+                element={
+                  <ProtectedRoute>
+                    <AudioComparisonFeature />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/dashboard"
+                element={
+                  <ProtectedRoute>
+                    <DashboardPage />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/reports"
+                element={
+                  <ProtectedRoute>
+                    <ReportsPage />
                   </ProtectedRoute>
                 }
               />
@@ -104,54 +129,6 @@ export default function App() {
                 element={
                   <ProtectedRoute>
                     <ProfilePage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/features/ai-voice-detection"
-                element={
-                  <ProtectedRoute>
-                    <AiVoiceDetectionFeature />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/features/genuine-voice-analysis"
-                element={
-                  <ProtectedRoute>
-                    <GenuineVoiceAnalysisFeature />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/features/speaker-verification"
-                element={
-                  <ProtectedRoute>
-                    <SpeakerVerificationFeature />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/features/audio-comparison"
-                element={
-                  <ProtectedRoute>
-                    <AudioComparisonFeature />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/features/waveform-visualization"
-                element={
-                  <ProtectedRoute>
-                    <WaveformVisualizationFeature />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/features/spectrogram-analysis"
-                element={
-                  <ProtectedRoute>
-                    <SpectrogramAnalysisFeature />
                   </ProtectedRoute>
                 }
               />

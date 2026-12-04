@@ -1,0 +1,7 @@
+{$VOICEGUARD_API_DOMAIN:api.voiceguard.example.com} {
+    encode gzip zstd
+    reverse_proxy voiceguard-api:8000 {
+        header_up X-Real-IP {remote_host}
+        header_up X-Forwarded-Proto {scheme}
+    }
+}

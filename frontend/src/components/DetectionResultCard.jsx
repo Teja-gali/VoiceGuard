@@ -1,17 +1,15 @@
 import {
   AlertTriangle,
-  BookmarkCheck,
-  BookmarkPlus,
   CheckCircle2,
   Clock,
   Cpu,
-  Download,
   Info,
-  RotateCcw,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { buildWhyThisResult, computeRuleBasedDetectionRisk } from '../utils/resultExplanation';
 import AudioQualityBanner from './AudioQualityBanner';
+import SuspiciousTimelinePanel from './SuspiciousTimelinePanel';
+import AnalysisResultActionsBar from './AnalysisResultActionsBar';
 
 /**
  * Shared result card for real AASIST backend predictions (no simulated confidence %).
@@ -24,15 +22,29 @@ export default function DetectionResultCard({
   onSaveToHistory,
   savingHistory = false,
   savedHistoryStatus = '',
+  savedRecord = null,
+  onRenameAnalysis = null,
+  onReanalyze = null,
+  autoSaveStatus = '',
+  autoSaveMessage = '',
+  onRetrySave = null,
+  reportSavedNotice = '',
+  accessToken = null,
+  playbackTimeSec = 0,
+  onSeekAudioSec = null,
   isAuthenticated = false,
   onReset,
-  title = 'AASIST Analysis Result',
+  title = 'Quick Voice Analysis Result',
 }) {
   if (!analysis) return null;
 
   const isSpoof = analysis.result === 'spoof';
-  const verdictText = isSpoof ? 'Spoof (model prediction)' : 'Genuine (model prediction)';
   const risk = computeRuleBasedDetectionRisk(analysis);
+  const verdictText = analysis.is_inconclusive
+    ? 'Inconclusive (Borderline Score or Quality Caution)'
+    : isSpoof
+    ? 'Suspected AI-Generated Voice (model prediction)'
+    : 'Likely Genuine Voice (model prediction)';
   const whyBullets = buildWhyThisResult({
     mode: 'detection',
     detection: analysis,
@@ -146,32 +158,15 @@ export default function DetectionResultCard({
         </ul>
       </div>
 
-      {/* Multi-Window Raw Scores (when full_recording ran multiple windows) */}
-      {Array.isArray(analysis.window_scores) && analysis.window_scores.length > 1 && (
-        <div className="p-4 rounded-xl bg-black/20 border border-white/10 mb-4">
-          <h3 className="text-xs font-semibold uppercase tracking-wider text-white/80 mb-2">
-            Window-Level AASIST Scores ({analysis.window_count} windows ·{' '}
-            {Math.round((analysis.coverage_ratio ?? 1) * 100)}% coverage)
-          </h3>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2 text-xs">
-            {analysis.window_scores.map((w) => (
-              <div
-                key={w.window_index}
-                className="rounded-lg bg-black/30 border border-white/10 px-3 py-2 flex items-center justify-between gap-2"
-              >
-                <span className="text-white/75 font-mono">
-                  W{w.window_index + 1} ({w.start_sec.toFixed(1)}s–{w.end_sec.toFixed(1)}s)
-                </span>
-                <span
-                  className={`font-semibold uppercase ${
-                    w.result === 'spoof' ? 'text-red-300' : 'text-brand-300'
-                  }`}
-                >
-                  {w.result} ({w.logit_margin.toFixed(2)})
-                </span>
-              </div>
-            ))}
-          </div>
+      {/* Window-Level Interactive Timeline (Section 11) */}
+      {Array.isArray(analysis.window_scores) && analysis.window_scores.length > 0 && (
+        <div className="mb-4">
+          <SuspiciousTimelinePanel
+            windowScores={analysis.window_scores}
+            totalDurationSec={meta.duration_sec}
+            playbackTimeSec={playbackTimeSec}
+            onSeekToSec={onSeekAudioSec}
+          />
         </div>
       )}
 
@@ -238,38 +233,25 @@ export default function DetectionResultCard({
         </p>
       </div>
 
-      {/* Save Feedback */}
-      {savedHistoryStatus && (
-        <div className="mb-4 p-3 rounded-xl bg-brand-500/20 border border-brand-400/40 text-xs text-white flex items-center gap-2">
-          <BookmarkCheck className="h-4 w-4 text-brand-300 flex-shrink-0" />
-          <span>{savedHistoryStatus}</span>
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        {onDownloadReport && (
-          <button type="button" onClick={onDownloadReport} className="flex-1 btn-primary py-3">
-            <Download className="h-4 w-4" /> Download PDF Report
-          </button>
-        )}
-        {isAuthenticated && onSaveToHistory && (
-          <button
-            type="button"
-            onClick={onSaveToHistory}
-            disabled={savingHistory}
-            className="flex-1 btn-secondary py-3"
-          >
-            <BookmarkPlus className="h-4 w-4" />
-            {savingHistory ? 'Saving...' : 'Save to History'}
-          </button>
-        )}
-        {onReset && (
-          <button type="button" onClick={onReset} className="flex-1 btn-secondary py-3">
-            <RotateCcw className="h-4 w-4" /> Analyze Again
-          </button>
-        )}
-      </div>
+      <AnalysisResultActionsBar
+        savedRecord={savedRecord}
+        onRenameAnalysis={onRenameAnalysis}
+        onDownloadReport={onDownloadReport}
+        onReanalyze={onReanalyze}
+        onReset={onReset}
+        resetLabel="Analyze Another Audio"
+        onSaveToHistory={onSaveToHistory}
+        savingHistory={savingHistory}
+        savedHistoryStatus={savedHistoryStatus}
+        autoSaveStatus={autoSaveStatus}
+        autoSaveMessage={autoSaveMessage}
+        onRetrySave={onRetrySave}
+        reportSavedNotice={reportSavedNotice}
+        isAuthenticated={isAuthenticated}
+        accessToken={accessToken}
+        feedbackType="authenticity"
+        modelVersion={model.version || model.name}
+      />
     </motion.div>
   );
 }

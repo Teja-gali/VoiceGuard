@@ -154,51 +154,39 @@ export default function HomePage() {
   const features = [
     {
       icon: Shield,
-      title: 'AI Voice Detection',
-      description: 'Identify synthetic voice patterns in real-time using pretrained AASIST.',
-      path: '/features/ai-voice-detection',
-      tag: 'AASIST Backend',
-      specs: '16 kHz Mono · ~4.04s Window · Raw Bonafide & Spoof Logits · PDF Export',
-    },
-    {
-      icon: Brain,
-      title: 'Genuine Voice Analysis',
-      description: 'Authenticate speech with AASIST alongside acoustic vocal biomarkers.',
-      path: '/features/genuine-voice-analysis',
-      tag: 'AASIST + DSP',
-      specs: 'AASIST Authenticity Verdict · Jitter % · Shimmer % · HNR & Formants',
-    },
-    {
-      icon: Fingerprint,
-      title: 'Speaker Verification',
-      description: 'Compare and verify unique vocal identities across two recordings.',
-      path: '/features/speaker-verification',
-      tag: 'ECAPA-TDNN',
-      specs: '192-D Embeddings · Raw Cosine Similarity · 0.25 Threshold · Mic Capture',
+      title: 'Quick Voice Analysis',
+      description:
+        'Single-recording AI voice detection, genuine voice biomarkers, audio quality checks, interactive waveform & STFT spectrogram, pitch metrics, and Quick Scan or Full Recording Scan.',
+      path: '/quick-analysis',
+      tag: 'Primary Tool · AASIST',
+      specs: '16 kHz Mono · Full Recording / Quick Scan · Pitch & STFT · A4 PDF Export',
     },
     {
       icon: AudioLines,
       title: 'Audio Comparison',
-      description: 'Side-by-side waveform, signal delta, and optional neural verification.',
-      path: '/features/audio-comparison',
-      tag: 'Dual Analysis',
-      specs: 'Dual Waveforms · Sync Playback · ECAPA / Combined Triggers',
+      description:
+        'Compare two recordings side-by-side for vocal identity matching, individual authenticity, reference reliability, acoustic delta, combined risk, and dual waveforms & spectrograms.',
+      path: '/audio-comparison',
+      tag: 'Primary Tool · AASIST + ECAPA',
+      specs: 'Dual Waveforms & Spectrograms · 192-D Identity Match · Combined Risk · PDF Export',
     },
     {
       icon: BarChart3,
-      title: 'Waveform Visualization',
-      description: 'Interactive time-domain audio representation for uploaded or recorded speech.',
-      path: '/features/waveform-visualization',
-      tag: 'Time-Domain',
-      specs: 'Interactive Scrub Timeline · Zoom 1x–8x · True Peak & RMS Meter',
+      title: 'Workspace Dashboard',
+      description:
+        'Real-time account metrics, feature usage charts, prediction distribution, and recent audit activity strictly scoped to your verified profile.',
+      path: '/dashboard',
+      tag: 'Live Analytics',
+      specs: 'Real DB Counts · Date Range Trends · Saved Reports & Activity Timeline',
     },
     {
-      icon: Waves,
-      title: 'Spectrogram Analysis',
-      description: 'Frequency-domain STFT visualization for deep spectral inspection.',
-      path: '/features/spectrogram-analysis',
-      tag: 'Frequency-Domain',
-      specs: '2D STFT Heatmap · Cursor Hz/Time Readout · High-Frequency Guide',
+      icon: FileText,
+      title: 'History & My Reports',
+      description:
+        'Automatically saved analyses with category filters, renaming, re-analysis, CSV export, and reproducible A4 PDF reports with favorites & sharing.',
+      path: '/reports',
+      tag: 'Archive & Export',
+      specs: 'Auto-Save · Categorized History · Versioned PDF Snapshots · Favorites',
     },
   ];
 
@@ -276,10 +264,11 @@ export default function HomePage() {
                     </button>
                     <button
                       type="button"
-                      onClick={() => scrollToSection('features')}
+                      onClick={() => handleOpenRestricted('/audio-comparison')}
                       className="btn-secondary text-base sm:text-lg px-7 py-4"
                     >
-                      Explore 6 Features <ArrowRight className="h-5 w-5" />
+                      {isAuthenticated ? <AudioLines className="h-5 w-5" /> : <Lock className="h-5 w-5" />}
+                      Audio Comparison
                     </button>
                   </div>
                 </div>
@@ -420,23 +409,24 @@ export default function HomePage() {
             <div className="light-band-glass p-6 sm:p-10 mb-8">
               <div className="flex flex-col md:flex-row md:items-end justify-between gap-6">
                 <div>
-                  <div className="eyebrow mb-3">6 Functional Tools</div>
-                  <h2 className="section-title">Complete Voice Security Toolkit</h2>
+                  <div className="eyebrow mb-3">Unified Analysis Suite</div>
+                  <h2 className="section-title">Two Primary Tools, Complete Insight</h2>
                   <p className="section-subtitle">
-                    Every feature connects to real neural inference or live Web Audio signal
-                    processing with downloadable PDF reports.
+                    Every analytical capability consolidated into Quick Voice Analysis and Audio
+                    Comparison with real neural inference and A4 PDF reports.
                   </p>
                 </div>
-                <Link
-                  to="/features"
+                <button
+                  type="button"
+                  onClick={() => handleOpenRestricted('/quick-analysis')}
                   className="btn-secondary text-sm self-start md:self-auto"
                 >
-                  Open Features Suite <ArrowRight className="h-4 w-4" />
-                </Link>
+                  Open Quick Analysis <ArrowRight className="h-4 w-4" />
+                </button>
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
               {features.map((feature, idx) => (
                 <motion.div
                   key={feature.title}
@@ -542,9 +532,9 @@ export default function HomePage() {
                     </div>
                     <div className="grid grid-cols-3 gap-3 text-center">
                       {[
-                        ['Workspace', 'Unified'],
+                        ['Workspace', '2 Core Tools'],
                         ['Models', 'AASIST+ECAPA'],
-                        ['Feature Tools', '6 Tools'],
+                        ['Reports', 'A4 PDF'],
                       ].map(([label, value]) => (
                         <div key={label} className="p-2.5 rounded-xl bg-white/[0.05] border border-white/10">
                           <div className="text-sm sm:text-base font-bold text-brand-300">{value}</div>

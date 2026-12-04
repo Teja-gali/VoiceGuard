@@ -53,7 +53,7 @@ export default function Footer() {
           </div>
 
           <div>
-            <h4 className="font-semibold text-white">Active Features</h4>
+            <h4 className="font-semibold text-white">Core Workspace</h4>
             <ul className="mt-4 space-y-2 text-sm text-white/75">
               <li>
                 <Link to="/quick-analysis" className="hover:text-white transition font-semibold text-brand-300">
@@ -61,33 +61,23 @@ export default function Footer() {
                 </Link>
               </li>
               <li>
-                <Link to="/features/ai-voice-detection" className="hover:text-white transition">
-                  AI Voice Detection
-                </Link>
-              </li>
-              <li>
-                <Link to="/features/genuine-voice-analysis" className="hover:text-white transition">
-                  Genuine Voice Analysis
-                </Link>
-              </li>
-              <li>
-                <Link to="/features/speaker-verification" className="hover:text-white transition">
-                  Speaker Verification
-                </Link>
-              </li>
-              <li>
-                <Link to="/features/audio-comparison" className="hover:text-white transition">
+                <Link to="/audio-comparison" className="hover:text-white transition">
                   Audio Comparison
                 </Link>
               </li>
               <li>
-                <Link to="/features/waveform-visualization" className="hover:text-white transition">
-                  Waveform Visualization
+                <Link to="/dashboard" className="hover:text-white transition">
+                  Dashboard
                 </Link>
               </li>
               <li>
-                <Link to="/features/spectrogram-analysis" className="hover:text-white transition">
-                  Spectrogram Analysis
+                <Link to="/history" className="hover:text-white transition">
+                  Analysis History
+                </Link>
+              </li>
+              <li>
+                <Link to="/reports" className="hover:text-white transition">
+                  My Reports
                 </Link>
               </li>
             </ul>
@@ -109,13 +99,13 @@ export default function Footer() {
               {isAuthenticated ? (
                 <>
                   <li>
-                    <Link to="/history" className="hover:text-white transition">
-                      Saved History
+                    <Link to="/profile" className="hover:text-white transition">
+                      Profile &amp; Settings
                     </Link>
                   </li>
                   <li>
-                    <Link to="/profile" className="hover:text-white transition">
-                      Profile Settings
+                    <Link to="/reports" className="hover:text-white transition">
+                      Saved Reports
                     </Link>
                   </li>
                 </>

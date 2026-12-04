@@ -1,6 +1,6 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import {
   AudioLines,
   Play,
@@ -12,47 +12,68 @@ import {
   Shield,
   Download,
   AlertTriangle,
+  Waves,
+  Info,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useTheme } from '../../context/ThemeContext';
+import { useAutoSaveWorkspace } from '../../hooks/useAutoSaveWorkspace';
 import {
   decodeAudioFile,
   calculateWaveformData,
+  computeSpectrogram,
   compareAudioTracks,
 } from '../../utils/audioAnalysis';
 import { validateAudioFile } from '../../services/detectionApi';
 import { SPEAKER_MIN_DURATION_SEC, verifySpeakersWithEcapa } from '../../services/speakerApi';
 import { analyzeCombinedVoices } from '../../services/combinedApi';
-import { saveAnalysisToHistory } from '../../services/historyApi';
 import {
   buildAudioQualityPdfRows,
+  buildCompactVisualizationSnapshot,
   downloadVoiceGuardPdf,
+  renderSpectrogramSnapshotDataUrl,
   renderWaveformSnapshotDataUrl,
 } from '../../utils/pdfReport';
-import { buildWhyThisResult } from '../../utils/resultExplanation';
+import { buildWhyThisResult, measureDecodedAcousticStats } from '../../utils/resultExplanation';
 import { formatFileSize } from '../../utils';
 import SpeakerAudioSlot from '../../components/SpeakerAudioSlot';
+import AnalysisProgressPanel from '../../components/AnalysisProgressPanel';
 import SpeakerResultCard from '../../components/SpeakerResultCard';
 import CombinedResultCard from '../../components/CombinedResultCard';
 import { resolveDisplayUsername } from '../HomePage';
 
 export default function AudioComparisonFeature() {
+  const location = useLocation();
   const { user, profile, session, accessToken, isAuthenticated } = useAuth();
   const { isAuthenticatedTheme } = useTheme();
+  const workspace = useAutoSaveWorkspace(accessToken, isAuthenticated);
 
   const [trackA, setTrackA] = useState(null);
   const [trackB, setTrackB] = useState(null);
   const [waveA, setWaveA] = useState(null);
   const [waveB, setWaveB] = useState(null);
+  const [specA, setSpecA] = useState(null);
+  const [specB, setSpecB] = useState(null);
+  const [acousticsA, setAcousticsA] = useState(null);
+  const [acousticsB, setAcousticsB] = useState(null);
   const [comparison, setComparison] = useState(null);
 
+  const [scanMode, setScanMode] = useState('first_window');
   const [neuralMode, setNeuralMode] = useState(null); // 'speaker_verification' | 'combined'
   const [neuralResult, setNeuralResult] = useState(null);
   const [analyzedAt, setAnalyzedAt] = useState(null);
   const [runningNeural, setRunningNeural] = useState(false);
+  const [progressStage, setProgressStage] = useState('validating');
+  const [progressText, setProgressText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
-  const [savingHistory, setSavingHistory] = useState(false);
-  const [savedHistoryStatus, setSavedHistoryStatus] = useState('');
+  const [parentAnalysisId, setParentAnalysisId] = useState(
+    location.state?.reanalyzeRecord?.id || null
+  );
+  const [reanalyzeNotice] = useState(
+    location.state?.reanalyzeRecord
+      ? `Re-analyzing comparison "${location.state.reanalyzeRecord.title || 'Saved Comparison'}": upload or record both audio tracks to create a new linked run.`
+      : ''
+  );
 
   const [isPlayingSync, setIsPlayingSync] = useState(false);
   const audioRefA = useRef(null);
@@ -105,17 +126,21 @@ export default function AudioComparisonFeature() {
     }
     cancelInFlight();
     stopSyncPlayback();
+    workspace.resetSaveState();
     setErrorMsg('');
     setNeuralResult(null);
     setNeuralMode(null);
     setAnalyzedAt(null);
-    setSavedHistoryStatus('');
 
     let buffer = null;
     let wave = null;
+    let spec = null;
+    let ac = null;
     try {
       buffer = await decodeAudioFile(file);
-      wave = calculateWaveformData(buffer, 100);
+      wave = calculateWaveformData(buffer, 120);
+      spec = computeSpectrogram(buffer, 512, 80);
+      ac = measureDecodedAcousticStats(buffer);
     } catch {
       buffer = null;
     }
@@ -136,11 +161,15 @@ export default function AudioComparisonFeature() {
     if (slot === 'A') {
       setTrackA(nextSlot);
       setWaveA(wave);
+      setSpecA(spec);
+      setAcousticsA(ac);
       if (buffer && trackB?.buffer) setComparison(compareAudioTracks(buffer, trackB.buffer));
       else setComparison(null);
     } else {
       setTrackB(nextSlot);
       setWaveB(wave);
+      setSpecB(spec);
+      setAcousticsB(ac);
       if (trackA?.buffer && buffer) setComparison(compareAudioTracks(trackA.buffer, buffer));
       else setComparison(null);
     }
@@ -161,9 +190,9 @@ export default function AudioComparisonFeature() {
     }
   };
 
-  const runBackendVerification = async (mode) => {
+  const runBackendVerification = async (mode, { isReanalyze = false } = {}) => {
     if (!trackA?.file || !trackB?.file) {
-      setErrorMsg('Please load both Audio Track A and Audio Track B first.');
+      setErrorMsg('Please load both Audio 1 (Reference) and Audio 2 (Comparison) first.');
       return;
     }
     const check1 = validateAudioFile(trackA.file, trackA.durationMs, {
@@ -182,13 +211,26 @@ export default function AudioComparisonFeature() {
     abortRef.current = controller;
     const reqId = ++requestIdRef.current;
 
+    const priorId = isReanalyze ? workspace.savedRecord?.id || parentAnalysisId : parentAnalysisId;
+    workspace.resetSaveState();
     setRunningNeural(true);
+    setProgressStage('validating');
+    setProgressText('Validating both audio files and minimum duration requirements...');
     setErrorMsg('');
     setNeuralMode(mode);
     setNeuralResult(null);
-    setSavedHistoryStatus('');
 
     try {
+      setProgressStage('preparing');
+      setProgressText('Preparing dual-track upload & authorization...');
+
+      setProgressStage('inference');
+      setProgressText(
+        mode === 'combined'
+          ? 'Checking quality & running AASIST authenticity + ECAPA identity comparison...'
+          : 'Checking quality & running ECAPA-TDNN speaker identity comparison...'
+      );
+
       const res =
         mode === 'speaker_verification'
           ? await verifySpeakersWithEcapa(trackA.file, trackB.file, {
@@ -200,70 +242,130 @@ export default function AudioComparisonFeature() {
               duration1Ms: trackA.durationMs,
               duration2Ms: trackB.durationMs,
               signal: controller.signal,
+              analysisMode: scanMode,
             });
       if (requestIdRef.current !== reqId) return;
+
+      setProgressStage('processing');
+      setProgressText('Processing dual-track similarity, authenticity, and combined risk...');
       setNeuralResult(res);
       setAnalyzedAt(new Date().toISOString());
+
+      // Automatic History Saving (Stage 4)
+      if (isAuthenticated && res?.receipt_token) {
+        setProgressStage('saving');
+        setProgressText('Saving verified comparison to History...');
+        const visSnap = buildCompactVisualizationSnapshot({
+          audio1Wave: waveA?.waveform,
+          audio1Spec: specA,
+          audio2Wave: waveB?.waveform,
+          audio2Spec: specB,
+          primaryAcoustics: acousticsB || acousticsA,
+        });
+        const defaultTitle = `${trackB.name} vs ${trackA.name}`.slice(0, 180);
+        const saved = await workspace.persistHistory({
+          receiptToken: res.receipt_token,
+          measuredAcoustics: acousticsB || acousticsA,
+          title: defaultTitle,
+          parentAnalysisId: priorId || null,
+          visualizationSnapshot: visSnap,
+        });
+        if (saved?.id && isReanalyze) {
+          setParentAnalysisId(saved.id);
+        }
+      }
     } catch (err) {
       if (err?.name === 'AbortError' || requestIdRef.current !== reqId) return;
-      setErrorMsg(err?.message || 'Backend neural comparison failed.');
+      setErrorMsg(err?.message || 'Backend audio comparison failed.');
     } finally {
       if (requestIdRef.current === reqId) setRunningNeural(false);
     }
   };
 
-  const handleDownloadComparisonPdf = async () => {
-    const waveSnapshot = renderWaveformSnapshotDataUrl(
-      (waveB || waveA)?.waveform,
-      { isAuthenticated: isAuthenticatedTheme }
-    );
+  const buildComparisonReportConfig = () => {
+    const wave1Url = renderWaveformSnapshotDataUrl(waveA?.waveform, {
+      isAuthenticated: isAuthenticatedTheme,
+      durationSec: acousticsA?.duration_sec,
+    });
+    const spec1Url = renderSpectrogramSnapshotDataUrl(specA, {
+      isAuthenticated: isAuthenticatedTheme,
+    });
+    const wave2Url = renderWaveformSnapshotDataUrl(waveB?.waveform, {
+      isAuthenticated: isAuthenticatedTheme,
+      durationSec: acousticsB?.duration_sec,
+    });
+    const spec2Url = renderSpectrogramSnapshotDataUrl(specB, {
+      isAuthenticated: isAuthenticatedTheme,
+    });
 
-    const acousticRows = comparison
-      ? [
-          ['Duration Delta', `${comparison.durationDiff}s`],
-          ['Peak Amplitude Diff', `${comparison.peakDiff} dBFS`],
-          [
-            '16-Band DSP Spectral Cosine (Non-Biometric)',
-            String((1 - (comparison.verification.distance ?? 1)).toFixed(3)),
-          ],
-        ]
-      : [];
+    const visSnap = buildCompactVisualizationSnapshot({
+      audio1Wave: waveA?.waveform,
+      audio1Spec: specA,
+      audio2Wave: waveB?.waveform,
+      audio2Spec: specB,
+      primaryAcoustics: acousticsB || acousticsA,
+    });
+
+    const acousticRows = [];
+    if (comparison) {
+      acousticRows.push(['Duration Delta', `${comparison.durationDiff}s`]);
+      acousticRows.push(['Peak Amplitude Diff', `${comparison.peakDiff} dBFS`]);
+      acousticRows.push([
+        '16-Band DSP Spectral Cosine (Non-Biometric)',
+        String((1 - (comparison.verification.distance ?? 1)).toFixed(3)),
+      ]);
+    }
+    if (acousticsA) {
+      acousticRows.push([
+        'Audio 1 Pitch / RMS / ZCR',
+        `${acousticsA.estimated_f0_hz ? `~${acousticsA.estimated_f0_hz} Hz` : 'F0 N/A'} · RMS ${acousticsA.rms_energy} · ZCR ${acousticsA.zero_crossing_rate_hz} Hz`,
+      ]);
+    }
+    if (acousticsB) {
+      acousticRows.push([
+        'Audio 2 Pitch / RMS / ZCR',
+        `${acousticsB.estimated_f0_hz ? `~${acousticsB.estimated_f0_hz} Hz` : 'F0 N/A'} · RMS ${acousticsB.rms_energy} · ZCR ${acousticsB.zero_crossing_rate_hz} Hz`,
+      ]);
+    }
 
     let resultRows = [['Signal Comparison', 'Dual-track acoustic comparison computed cleanly']];
     let whyBullets = [
-      'Signal metrics measure duration delta, RMS amplitude difference, and spectral distribution across Track A and Track B.',
+      'Signal metrics measure duration delta, pitch/frequency characteristics, RMS amplitude, and spectral distribution across Audio 1 and Audio 2.',
     ];
     let technicalRows = [['Signal Method', 'Web Audio API dual-channel comparative metrics']];
-
     let qualityRows = [];
+
     if (neuralResult && neuralMode === 'speaker_verification') {
       resultRows = [
-        ['ECAPA Prediction', neuralResult.result === 'same_speaker' ? 'Same Speaker' : 'Different Speaker'],
+        ['Identity Match Prediction', neuralResult.result === 'same_speaker' ? 'Same Speaker' : 'Different Speaker'],
         ['Reliability Status', `${neuralResult.reliability_status || 'reliable'}${neuralResult.is_inconclusive ? ' (caution)' : ''}`],
-        ['Cosine Similarity', neuralResult.cosine_similarity.toFixed(4)],
+        ['Raw Cosine Similarity', neuralResult.cosine_similarity.toFixed(4)],
         ['Decision Threshold', neuralResult.threshold.toFixed(2)],
+        ['Important Notice', 'Speaker similarity does not confirm human speech; synthetic clones can match speaker identity.'],
       ];
       whyBullets = buildWhyThisResult({ mode: 'speaker_verification', speaker: neuralResult });
       qualityRows = [
-        ...buildAudioQualityPdfRows(neuralResult.audio1_quality, 'Track A'),
-        ...buildAudioQualityPdfRows(neuralResult.audio2_quality, 'Track B'),
+        ...buildAudioQualityPdfRows(neuralResult.audio1_quality, 'Audio 1'),
+        ...buildAudioQualityPdfRows(neuralResult.audio2_quality, 'Audio 2'),
       ];
       technicalRows = [
         ['ECAPA Model', `${neuralResult.model?.name} (${neuralResult.model?.version})`],
         ['Pipeline Version', neuralResult.model?.pipeline_version || 'phase12-v1'],
+        ['Limitations', neuralResult.limitations],
       ];
     } else if (neuralResult && neuralMode === 'combined') {
       resultRows = [
         ['Combined Rule Assessment', `${neuralResult.combined_assessment} (${neuralResult.risk_level})`],
         ['Reliability Status', `${neuralResult.reliability_status || 'reliable'}${neuralResult.is_inconclusive ? ' (inconclusive)' : ''}`],
-        ['Reference AASIST', `${neuralResult.reference_authenticity?.result} (${neuralResult.reference_authenticity?.raw_score?.toFixed?.(4)})`],
-        ['Suspected AASIST', `${neuralResult.suspected_authenticity?.result} (${neuralResult.suspected_authenticity?.raw_score?.toFixed?.(4)})`],
-        ['ECAPA Cosine', `${neuralResult.speaker_verification?.cosine_similarity?.toFixed?.(4)} vs ${neuralResult.speaker_verification?.threshold?.toFixed?.(2)}`],
+        ['Audio 1 (Reference) Authenticity', `${neuralResult.reference_authenticity?.result} (bonafide ${neuralResult.reference_authenticity?.raw_score?.toFixed?.(4)})`],
+        ['Audio 2 (Comparison) Authenticity', `${neuralResult.suspected_authenticity?.result} (bonafide ${neuralResult.suspected_authenticity?.raw_score?.toFixed?.(4)})`],
+        ['Identity Cosine Similarity', `${neuralResult.speaker_verification?.cosine_similarity?.toFixed?.(4)} vs threshold ${neuralResult.speaker_verification?.threshold?.toFixed?.(2)}`],
+        ['Identity Prediction', neuralResult.speaker_verification?.result === 'same_speaker' ? 'Same Speaker' : 'Different Speaker'],
       ];
       whyBullets = buildWhyThisResult({ mode: 'combined', combined: neuralResult });
       qualityRows = [
-        ...buildAudioQualityPdfRows(neuralResult.audio1_quality, 'Track A'),
-        ...buildAudioQualityPdfRows(neuralResult.audio2_quality, 'Track B'),
+        ...buildAudioQualityPdfRows(neuralResult.audio1_quality, 'Audio 1'),
+        ...buildAudioQualityPdfRows(neuralResult.audio2_quality, 'Audio 2'),
       ];
       technicalRows = [
         ['Models', `${neuralResult.models?.aasist?.name} + ${neuralResult.models?.ecapa?.name}`],
@@ -272,57 +374,102 @@ export default function AudioComparisonFeature() {
       ];
     }
 
-    await downloadVoiceGuardPdf(
-      {
-        type: neuralMode || 'comparison',
-        analyzedAt: analyzedAt || new Date().toISOString(),
-        audioRows: [
-          trackA && {
-            role: 'Track A (Reference)',
-            filename: trackA.name,
-            format: trackA.name.split('.').pop(),
-            duration: trackA.durationMs ? `${(trackA.durationMs / 1000).toFixed(2)}s` : 'N/A',
-            fileSize: formatFileSize(trackA.size),
-          },
-          trackB && {
-            role: 'Track B (Comparison)',
-            filename: trackB.name,
-            format: trackB.name.split('.').pop(),
-            duration: trackB.durationMs ? `${(trackB.durationMs / 1000).toFixed(2)}s` : 'N/A',
-            fileSize: formatFileSize(trackB.size),
-          },
-        ].filter(Boolean),
-        resultRows,
-        whyBullets,
-        acousticRows,
-        qualityRows,
-        waveformImageDataUrl: waveSnapshot,
-        technicalRows,
-      },
-      {
-        isAuthenticated,
-        userName: isAuthenticated ? resolveDisplayUsername(user, profile, session) : 'Guest',
-        shareOnMobile: true,
-      }
-    );
+    return {
+      type: neuralMode === 'combined' ? 'combined' : 'comparison',
+      analysisCategory: neuralMode === 'combined' ? 'combined_analysis' : 'audio_comparison',
+      reportTitle:
+        workspace.savedRecord?.title ||
+        (neuralMode === 'combined' ? 'Combined Audio Comparison Report' : 'Audio Comparison Report'),
+      analyzedAt: analyzedAt || new Date().toISOString(),
+      audioRows: [
+        trackA && {
+          role: 'Audio 1 (Reference)',
+          filename: trackA.name,
+          format: trackA.name.split('.').pop(),
+          duration: trackA.durationMs ? `${(trackA.durationMs / 1000).toFixed(2)}s` : 'N/A',
+          sampleRate: acousticsA?.sample_rate_hz ? `${acousticsA.sample_rate_hz} Hz -> 16000 Hz` : '16000 Hz',
+          channels: 'Mono',
+          analyzedWindow: neuralMode === 'combined' ? 'AASIST + ECAPA' : 'Full duration (ECAPA)',
+          fileSize: formatFileSize(trackA.size),
+        },
+        trackB && {
+          role: 'Audio 2 (Comparison)',
+          filename: trackB.name,
+          format: trackB.name.split('.').pop(),
+          duration: trackB.durationMs ? `${(trackB.durationMs / 1000).toFixed(2)}s` : 'N/A',
+          sampleRate: acousticsB?.sample_rate_hz ? `${acousticsB.sample_rate_hz} Hz -> 16000 Hz` : '16000 Hz',
+          channels: 'Mono',
+          analyzedWindow: neuralMode === 'combined' ? 'AASIST + ECAPA' : 'Full duration (ECAPA)',
+          fileSize: formatFileSize(trackB.size),
+        },
+      ].filter(Boolean),
+      resultRows,
+      whyBullets,
+      acousticRows,
+      qualityRows,
+      primaryVisualLabel: `Audio 1 (${trackA?.name || 'Reference'})`,
+      secondaryVisualLabel: `Audio 2 (${trackB?.name || 'Comparison'})`,
+      waveformImageDataUrl: wave1Url,
+      spectrogramImageDataUrl: spec1Url,
+      secondaryWaveformImageDataUrl: wave2Url,
+      secondarySpectrogramImageDataUrl: spec2Url,
+      visualization_snapshot: visSnap,
+      technicalRows,
+    };
   };
 
-  const handleSaveToHistory = async () => {
-    if (!isAuthenticated || !accessToken || !neuralResult?.receipt_token) return;
-    setSavingHistory(true);
-    try {
-      const saved = await saveAnalysisToHistory(accessToken, {
-        receiptToken: neuralResult.receipt_token,
+  const handleDownloadComparisonPdf = async () => {
+    const config = buildComparisonReportConfig();
+    const { reportId } = await downloadVoiceGuardPdf(config, {
+      isAuthenticated,
+      userName: isAuthenticated ? resolveDisplayUsername(user, profile, session) : 'Guest',
+      shareOnMobile: true,
+    });
+
+    if (isAuthenticated && neuralResult) {
+      await workspace.autoSavePdfReport({
+        analysisId: workspace.savedRecord?.id || null,
+        reportCode: reportId,
+        title: workspace.savedRecord?.title || `${trackB?.name || 'Audio 2'} vs ${trackA?.name || 'Audio 1'}`,
+        analysisCategory: neuralMode === 'combined' ? 'combined_analysis' : 'audio_comparison',
+        analysisResult: String(
+          (neuralMode === 'combined' ? neuralResult.assessment_code : neuralResult.result) || 'comparison'
+        ),
+        snapshotPayload: {
+          ...config,
+          waveformImageDataUrl: undefined,
+          spectrogramImageDataUrl: undefined,
+          secondaryWaveformImageDataUrl: undefined,
+          secondarySpectrogramImageDataUrl: undefined,
+        },
       });
-      setSavedHistoryStatus(
-        saved?.created ? 'Saved to Supabase history.' : 'Already saved in history.'
-      );
-    } catch (err) {
-      setErrorMsg(err?.message || 'Unable to save record right now.');
-    } finally {
-      setSavingHistory(false);
     }
   };
+
+  const resetAll = useCallback(() => {
+    cancelInFlight();
+    stopSyncPlayback();
+    workspace.resetSaveState();
+    setTrackA(null);
+    setTrackB(null);
+    setWaveA(null);
+    setWaveB(null);
+    setSpecA(null);
+    setSpecB(null);
+    setAcousticsA(null);
+    setAcousticsB(null);
+    setComparison(null);
+    setNeuralResult(null);
+    setNeuralMode(null);
+    setAnalyzedAt(null);
+    setParentAnalysisId(null);
+    setErrorMsg('');
+  }, [cancelInFlight, stopSyncPlayback, workspace]);
+
+  const waveImgA = waveA ? renderWaveformSnapshotDataUrl(waveA.waveform, { isAuthenticated: isAuthenticatedTheme, durationSec: acousticsA?.duration_sec }) : null;
+  const specImgA = specA ? renderSpectrogramSnapshotDataUrl(specA, { isAuthenticated: isAuthenticatedTheme }) : null;
+  const waveImgB = waveB ? renderWaveformSnapshotDataUrl(waveB.waveform, { isAuthenticated: isAuthenticatedTheme, durationSec: acousticsB?.duration_sec }) : null;
+  const specImgB = specB ? renderSpectrogramSnapshotDataUrl(specB, { isAuthenticated: isAuthenticatedTheme }) : null;
 
   return (
     <div className="vg-page-bg text-white pt-24 pb-16">
@@ -330,36 +477,41 @@ export default function AudioComparisonFeature() {
         <div className="flex flex-wrap items-center gap-2 text-sm text-white/75 mb-6">
           <Link to="/home" className="hover:text-white transition">Home</Link>
           <ChevronRight className="h-4 w-4" />
-          <Link to="/features" className="hover:text-white transition">Features</Link>
-          <ChevronRight className="h-4 w-4" />
           <span className="text-white font-semibold">Audio Comparison</span>
         </div>
 
         <div className="light-band-glass p-6 sm:p-8 mb-8">
           <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div>
-              <div className="eyebrow mb-2">Feature 04 · Dual Comparison &amp; Neural Match</div>
+              <div className="eyebrow mb-2">Unified Comparison Workspace · AASIST + ECAPA-TDNN</div>
               <h1 className="text-3xl sm:text-4xl font-display font-bold text-white flex items-center gap-3">
                 <AudioLines className="h-9 w-9 text-brand-300" />
-                Side-by-Side Audio Comparison
+                Audio Comparison
               </h1>
               <p className="mt-2 text-white/85 max-w-2xl text-sm sm:text-base">
-                Compare dual waveforms, synchronized playback, signal differentials, and optionally
-                run real backend ECAPA speaker verification or Combined AASIST + ECAPA analysis.
+                Compare two audio recordings for speaker identity similarity, individual voice
+                authenticity, signal quality, pitch, waveforms, and 2D STFT spectrograms.
               </p>
             </div>
 
             <Link to="/quick-analysis" className="btn-secondary text-sm self-start md:self-auto">
-              <Layers className="h-4 w-4" /> Quick Voice Analysis
+              <Shield className="h-4 w-4" /> Quick Voice Analysis
             </Link>
           </div>
         </div>
 
+        {reanalyzeNotice && (
+          <div className="glass-card p-4 mb-6 border border-brand-400/40 text-xs sm:text-sm text-white flex items-start gap-2.5">
+            <Info className="h-4 w-4 text-brand-300 flex-shrink-0 mt-0.5" />
+            <span>{reanalyzeNotice}</span>
+          </div>
+        )}
+
         <div className="grid lg:grid-cols-2 gap-6 mb-6">
           <SpeakerAudioSlot
             inputId="ac-track-a"
-            title="Track A (Reference Audio)"
-            badgeText="Channel A"
+            title="Audio 1 (Reference Recording)"
+            badgeText="Audio 1"
             accentClass="bg-brand-500/20 text-brand-300"
             icon={AudioLines}
             slotState={trackA}
@@ -367,8 +519,11 @@ export default function AudioComparisonFeature() {
             onRemove={() => {
               cancelInFlight();
               stopSyncPlayback();
+              workspace.resetSaveState();
               setTrackA(null);
               setWaveA(null);
+              setSpecA(null);
+              setAcousticsA(null);
               setComparison(null);
               setNeuralResult(null);
               setNeuralMode(null);
@@ -379,14 +534,15 @@ export default function AudioComparisonFeature() {
             }
             onRecordingStarted={() => setErrorMsg('')}
             onError={(msg) => setErrorMsg(msg)}
-            uploadPrompt="Upload or Record Track A"
-            roleLabel="Track A"
+            uploadPrompt="Upload or Record Audio 1"
+            roleLabel="Audio 1"
+            recordButtonLabel="Record Audio"
           />
 
           <SpeakerAudioSlot
             inputId="ac-track-b"
-            title="Track B (Comparison Audio)"
-            badgeText="Channel B"
+            title="Audio 2 (Comparison Recording)"
+            badgeText="Audio 2"
             accentClass="bg-amber-500/20 text-amber-300"
             icon={Shield}
             slotState={trackB}
@@ -394,8 +550,11 @@ export default function AudioComparisonFeature() {
             onRemove={() => {
               cancelInFlight();
               stopSyncPlayback();
+              workspace.resetSaveState();
               setTrackB(null);
               setWaveB(null);
+              setSpecB(null);
+              setAcousticsB(null);
               setComparison(null);
               setNeuralResult(null);
               setNeuralMode(null);
@@ -406,70 +565,142 @@ export default function AudioComparisonFeature() {
             }
             onRecordingStarted={() => setErrorMsg('')}
             onError={(msg) => setErrorMsg(msg)}
-            uploadPrompt="Upload or Record Track B"
-            roleLabel="Track B"
+            uploadPrompt="Upload or Record Audio 2"
+            roleLabel="Audio 2"
+            recordButtonLabel="Record Audio"
           />
         </div>
+
+        {/* Dual Waveform + Spectrogram + Pitch/Frequency Visual Comparison */}
+        {(waveImgA || waveImgB) && (
+          <div className="glass-card p-6 mb-6 space-y-5" data-testid="dual-visual-comparison">
+            <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
+              <Waves className="h-5 w-5 text-brand-300" />
+              Waveform &amp; Spectrogram Comparison
+            </h2>
+
+            <div className="grid lg:grid-cols-2 gap-5">
+              <div className="space-y-3">
+                <div className="text-xs font-semibold text-brand-300 uppercase tracking-wider">
+                  Audio 1: {trackA?.name || 'Not loaded'}
+                </div>
+                {waveImgA && (
+                  <img src={waveImgA} alt="Audio 1 waveform" className="w-full h-28 rounded-xl border border-white/10 object-fill" />
+                )}
+                {specImgA && (
+                  <img src={specImgA} alt="Audio 1 spectrogram" className="w-full h-32 rounded-xl border border-white/10 object-fill" />
+                )}
+                {acousticsA && (
+                  <div className="text-xs text-white/75 flex flex-wrap gap-3">
+                    <span>F0 Pitch: <strong>{acousticsA.estimated_f0_hz ? `~${acousticsA.estimated_f0_hz} Hz` : 'N/A'}</strong></span>
+                    <span>RMS: <strong>{acousticsA.rms_energy}</strong></span>
+                    <span>ZCR: <strong>{acousticsA.zero_crossing_rate_hz} Hz</strong></span>
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-3">
+                <div className="text-xs font-semibold text-amber-300 uppercase tracking-wider">
+                  Audio 2: {trackB?.name || 'Not loaded'}
+                </div>
+                {waveImgB && (
+                  <img src={waveImgB} alt="Audio 2 waveform" className="w-full h-28 rounded-xl border border-white/10 object-fill" />
+                )}
+                {specImgB && (
+                  <img src={specImgB} alt="Audio 2 spectrogram" className="w-full h-32 rounded-xl border border-white/10 object-fill" />
+                )}
+                {acousticsB && (
+                  <div className="text-xs text-white/75 flex flex-wrap gap-3">
+                    <span>F0 Pitch: <strong>{acousticsB.estimated_f0_hz ? `~${acousticsB.estimated_f0_hz} Hz` : 'N/A'}</strong></span>
+                    <span>RMS: <strong>{acousticsB.rms_energy}</strong></span>
+                    <span>ZCR: <strong>{acousticsB.zero_crossing_rate_hz} Hz</strong></span>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {trackA && trackB && (
           <div className="glass-card p-5 mb-6 space-y-4">
             <audio
               ref={audioRefA}
               src={trackA.url}
+              preload="auto"
               onEnded={() => setIsPlayingSync(false)}
               className="hidden"
             />
             <audio
               ref={audioRefB}
               src={trackB.url}
+              preload="auto"
               onEnded={() => setIsPlayingSync(false)}
               className="hidden"
             />
 
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <button
-                type="button"
-                onClick={toggleSyncPlay}
-                className="btn-secondary py-2.5 px-4 text-xs"
-              >
-                {isPlayingSync ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-                {isPlayingSync ? 'Pause Synchronized Playback' : 'Play Both Tracks in Sync'}
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={toggleSyncPlay}
+                  className="btn-secondary py-2.5 px-4 text-xs"
+                >
+                  {isPlayingSync ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
+                  {isPlayingSync ? 'Pause Sync Playback' : 'Play Both in Sync'}
+                </button>
+                <div className="inline-flex rounded-lg bg-black/40 border border-white/10 p-1 text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setScanMode('first_window')}
+                    className={`px-2.5 py-1 rounded-md font-semibold ${
+                      scanMode === 'first_window' ? 'bg-brand-500 text-white' : 'text-white/70'
+                    }`}
+                  >
+                    Quick Scan
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScanMode('full_recording')}
+                    className={`px-2.5 py-1 rounded-md font-semibold ${
+                      scanMode === 'full_recording' ? 'bg-brand-500 text-white' : 'text-white/70'
+                    }`}
+                  >
+                    Full Scan
+                  </button>
+                </div>
+              </div>
 
               <div className="flex flex-wrap gap-2">
                 <button
                   type="button"
                   onClick={() => runBackendVerification('speaker_verification')}
                   disabled={runningNeural}
+                  data-testid="compare-identity-btn"
                   className="btn-secondary py-2.5 px-4 text-xs"
                 >
                   <Fingerprint className="h-4 w-4" />
-                  {runningNeural && neuralMode === 'speaker_verification'
-                    ? 'Verifying...'
-                    : 'Run ECAPA Speaker Verification'}
+                  Identity Match Only (ECAPA)
                 </button>
                 <button
                   type="button"
                   onClick={() => runBackendVerification('combined')}
                   disabled={runningNeural}
+                  data-testid="compare-combined-btn"
                   className="btn-primary py-2.5 px-4 text-xs"
                 >
                   <Layers className="h-4 w-4" />
-                  {runningNeural && neuralMode === 'combined'
-                    ? 'Analyzing...'
-                    : 'Run Combined Analysis'}
+                  Run Combined Audio Comparison
                 </button>
-                {runningNeural && (
-                  <button
-                    type="button"
-                    onClick={cancelInFlight}
-                    className="btn-secondary py-2.5 px-3 text-xs"
-                  >
-                    Cancel
-                  </button>
-                )}
               </div>
             </div>
+
+            {runningNeural && (
+              <AnalysisProgressPanel
+                activeStage={progressStage}
+                statusText={progressText}
+                onCancel={cancelInFlight}
+              />
+            )}
 
             {errorMsg && (
               <div
@@ -489,7 +720,7 @@ export default function AudioComparisonFeature() {
               <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
                 <h3 className="text-lg font-bold text-white flex items-center gap-2">
                   <ArrowRightLeft className="h-5 w-5 text-brand-300" />
-                  Measured Comparative Signal Metrics
+                  Acoustic &amp; Frequency Delta Summary
                 </h3>
                 {!neuralResult && (
                   <button
@@ -497,12 +728,12 @@ export default function AudioComparisonFeature() {
                     onClick={handleDownloadComparisonPdf}
                     className="btn-secondary py-2 px-4 text-xs"
                   >
-                    <Download className="h-4 w-4" /> Download PDF Report
+                    <Download className="h-4 w-4" /> Download Signal Comparison PDF
                   </button>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
                 <div className="p-4 rounded-xl border border-white/15 bg-black/25 text-center">
                   <div className="text-xs text-white/65 mb-1">Duration Delta</div>
                   <div className="text-xl font-bold text-white">{comparison.durationDiff}s</div>
@@ -512,7 +743,15 @@ export default function AudioComparisonFeature() {
                   <div className="text-xl font-bold text-white">{comparison.peakDiff} dBFS</div>
                 </div>
                 <div className="p-4 rounded-xl border border-white/15 bg-black/25 text-center">
-                  <div className="text-xs text-white/65 mb-1">16-Band DSP Cosine (Non-Biometric)</div>
+                  <div className="text-xs text-white/65 mb-1">Pitch (F0) Delta</div>
+                  <div className="text-xl font-bold text-white">
+                    {acousticsA?.estimated_f0_hz && acousticsB?.estimated_f0_hz
+                      ? `${Math.abs(acousticsA.estimated_f0_hz - acousticsB.estimated_f0_hz).toFixed(1)} Hz`
+                      : 'N/A'}
+                  </div>
+                </div>
+                <div className="p-4 rounded-xl border border-white/15 bg-black/25 text-center">
+                  <div className="text-xs text-white/65 mb-1">DSP Spectral Cosine</div>
                   <div className="text-xl font-bold text-brand-300">
                     {(1 - (comparison.verification.distance ?? 1)).toFixed(3)}
                   </div>
@@ -527,22 +766,39 @@ export default function AudioComparisonFeature() {
             verification={neuralResult}
             analyzedAt={analyzedAt}
             onDownloadReport={handleDownloadComparisonPdf}
-            onSaveToHistory={isAuthenticated ? handleSaveToHistory : null}
-            savingHistory={savingHistory}
-            savedHistoryStatus={savedHistoryStatus}
+            onSaveToHistory={workspace.manualSave}
+            savingHistory={workspace.savingHistory}
+            savedRecord={workspace.savedRecord}
+            onRenameAnalysis={workspace.renameSavedAnalysis}
+            onReanalyze={() => runBackendVerification('speaker_verification', { isReanalyze: true })}
+            autoSaveStatus={workspace.autoSaveStatus}
+            autoSaveMessage={workspace.autoSaveMessage}
+            onRetrySave={workspace.retrySave}
+            reportSavedNotice={workspace.reportSavedNotice}
+            accessToken={accessToken}
             isAuthenticated={isAuthenticated}
+            onReset={resetAll}
           />
         )}
 
         {neuralResult && neuralMode === 'combined' && (
           <CombinedResultCard
             analysis={neuralResult}
+            acoustics={acousticsB || acousticsA}
             analyzedAt={analyzedAt}
             onDownloadReport={handleDownloadComparisonPdf}
-            onSaveToHistory={isAuthenticated ? handleSaveToHistory : null}
-            savingHistory={savingHistory}
-            savedHistoryStatus={savedHistoryStatus}
+            onSaveToHistory={workspace.manualSave}
+            savingHistory={workspace.savingHistory}
+            savedRecord={workspace.savedRecord}
+            onRenameAnalysis={workspace.renameSavedAnalysis}
+            onReanalyze={() => runBackendVerification('combined', { isReanalyze: true })}
+            autoSaveStatus={workspace.autoSaveStatus}
+            autoSaveMessage={workspace.autoSaveMessage}
+            onRetrySave={workspace.retrySave}
+            reportSavedNotice={workspace.reportSavedNotice}
+            accessToken={accessToken}
             isAuthenticated={isAuthenticated}
+            onReset={resetAll}
           />
         )}
       </div>

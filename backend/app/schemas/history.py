@@ -23,6 +23,20 @@ class SaveHistoryRequest(BaseModel):
         default=None,
         description="Optional client-measured acoustic properties (RMS, peak, F0, ZCR); audio bytes and embeddings are stripped.",
     )
+    title: str | None = Field(default=None, max_length=180)
+    parent_analysis_id: UUID | None = None
+    visualization_snapshot: dict[str, Any] | None = Field(
+        default=None,
+        description="Optional compact waveform peaks and downsampled STFT matrices for report reproduction (zero raw audio).",
+    )
+
+
+class HistoryRenameRequest(BaseModel):
+    """Request body to rename a saved analysis record."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    title: str = Field(..., min_length=1, max_length=180)
 
 
 class AnalysisHistoryItemResponse(BaseModel):
@@ -31,6 +45,10 @@ class AnalysisHistoryItemResponse(BaseModel):
     id: UUID
     user_id: UUID
     analysis_type: Literal["detection", "speaker_verification", "combined"]
+    analysis_category: str = "quick_analysis"
+    title: str | None = None
+    parent_analysis_id: UUID | None = None
+    has_report: bool = False
     analysis_result: str
     risk_assessment: Literal["low", "medium", "high", "untrusted_reference"] | None = None
     audio_metadata: dict[str, Any]
@@ -53,8 +71,12 @@ class HistoryListResponse(BaseModel):
 
     items: list[AnalysisHistoryItemResponse]
     total_returned: int
+    total_matching: int = 0
     total_saved: int
     spoof_flagged_count: int
     genuine_count: int
+    inconclusive_count: int = 0
     combined_count: int
     speaker_verification_count: int
+    quick_analysis_count: int = 0
+    audio_comparison_total_count: int = 0

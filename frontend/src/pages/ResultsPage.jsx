@@ -17,11 +17,15 @@ import { useAuth } from '../context/AuthContext';
 import {
   getHistoryRecordById,
   deleteHistoryRecord,
+  renameHistoryRecord,
 } from '../services/historyApi';
 import {
   buildHistoryPdfReportInput,
   downloadVoiceGuardPdf,
+  resolveImagesFromVisualizationSnapshot,
 } from '../utils/pdfReport';
+import SuspiciousTimelinePanel from '../components/SuspiciousTimelinePanel';
+import ResultFeedbackCard from '../components/ResultFeedbackCard';
 import { resolveDisplayUsername } from './HomePage';
 
 export default function ResultsPage() {
@@ -256,54 +260,116 @@ export default function ResultsPage() {
           </div>
         </div>
 
-        {/* Actions */}
-        <div className="flex flex-wrap gap-3">
-          <button type="button" onClick={handleDownloadPdf} className="btn-primary text-sm">
-            <Download className="h-4 w-4" /> Download PDF Report
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/quick-analysis')}
-            className="btn-secondary text-sm"
-          >
-            <RotateCcw className="h-4 w-4" /> Analyze Another Voice
-          </button>
-          <button
-            type="button"
-            onClick={() => navigate('/history')}
-            className="btn-ghost text-sm"
-          >
-            <Clock className="h-4 w-4" /> All History
-          </button>
-          {confirmDelete ? (
-            <div className="flex items-center gap-2 ml-auto">
-              <button
-                type="button"
-                onClick={handleDelete}
-                disabled={deleting}
-                className="btn-danger text-sm"
-              >
-                <Trash2 className="h-4 w-4" /> {deleting ? 'Deleting...' : 'Confirm Delete'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmDelete(false)}
-                disabled={deleting}
-                className="btn-secondary text-sm"
-              >
-                Cancel
-              </button>
+        <div className="mb-6">
+          {(() => {
+            const vis = resolveImagesFromVisualizationSnapshot(details.visualization_snapshot, {
+              isAuthenticated: true,
+            });
+            return (
+              (vis.waveformImageDataUrl || vis.spectrogramImageDataUrl) && (
+                <div className="glass-card p-6 mb-6 space-y-4">
+                  <h2 className="text-base font-bold text-white">
+                    Stored Visual Snapshot (Bounded — No Raw Audio Stored)
+                  </h2>
+                  <div className="grid md:grid-cols-2 gap-4">
+                    {vis.waveformImageDataUrl && (
+                      <img src={vis.waveformImageDataUrl} alt="Saved waveform" className="w-full h-32 rounded-xl border border-white/10 object-fill" />
+                    )}
+                    {vis.spectrogramImageDataUrl && (
+                      <img src={vis.spectrogramImageDataUrl} alt="Saved spectrogram" className="w-full h-32 rounded-xl border border-white/10 object-fill" />
+                    )}
+                  </div>
+                </div>
+              )
+            );
+          })()}
+
+          {Array.isArray(details.window_scores) && details.window_scores.length > 0 && (
+            <div className="mb-6">
+              <SuspiciousTimelinePanel windowScores={details.window_scores} />
             </div>
-          ) : (
+          )}
+
+          {/* Actions */}
+          <div className="flex flex-wrap gap-3">
+            <button type="button" onClick={handleDownloadPdf} className="btn-primary text-sm">
+              <Download className="h-4 w-4" /> Download PDF Report
+            </button>
             <button
               type="button"
-              onClick={() => setConfirmDelete(true)}
-              disabled={deleting}
-              className="btn-danger text-sm ml-auto"
+              onClick={() => {
+                const isComp =
+                  record.analysis_category === 'audio_comparison' ||
+                  record.analysis_category === 'combined_analysis' ||
+                  record.analysis_type === 'speaker_verification' ||
+                  record.analysis_type === 'combined';
+                navigate(isComp ? '/audio-comparison' : '/quick-analysis', {
+                  state: { reanalyzeRecord: record },
+                });
+              }}
+              className="btn-secondary text-sm"
             >
-              <Trash2 className="h-4 w-4" /> Delete Record
+              <RotateCcw className="h-4 w-4" /> Re-analyze Audio
             </button>
-          )}
+            <button
+              type="button"
+              onClick={async () => {
+                const next = window.prompt('Enter new analysis title:', record.title || fileLabel);
+                if (!next || !next.trim() || !accessToken) return;
+                try {
+                  const updated = await renameHistoryRecord(accessToken, record.id, next.trim());
+                  setRecord(updated);
+                } catch (err) {
+                  setError(err?.message || 'Unable to rename record.');
+                }
+              }}
+              className="btn-secondary text-sm"
+            >
+              Rename
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate('/history')}
+              className="btn-ghost text-sm"
+            >
+              <Clock className="h-4 w-4" /> All History
+            </button>
+            {confirmDelete ? (
+              <div className="flex items-center gap-2 ml-auto">
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={deleting}
+                  className="btn-danger text-sm"
+                >
+                  <Trash2 className="h-4 w-4" /> {deleting ? 'Deleting...' : 'Confirm Delete'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(false)}
+                  disabled={deleting}
+                  className="btn-secondary text-sm"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setConfirmDelete(true)}
+                disabled={deleting}
+                className="btn-danger text-sm ml-auto"
+              >
+                <Trash2 className="h-4 w-4" /> Delete Record
+              </button>
+            )}
+          </div>
+
+          <ResultFeedbackCard
+            analysisId={record.id}
+            accessToken={accessToken}
+            feedbackType={record.analysis_type === 'detection' ? 'authenticity' : 'speaker'}
+          />
         </div>
       </main>
     </div>

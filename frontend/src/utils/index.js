@@ -16,11 +16,12 @@ export const formatDuration = (ms) => {
 
 /** Format bytes into human readable size. */
 export const formatFileSize = (bytes) => {
-  if (!bytes && bytes !== 0) return '0 B';
+  const numeric = Number(bytes);
+  if (!Number.isFinite(numeric) || numeric <= 0) return '0 B';
   const k = 1024;
-  const sizes = ['B', 'KB', 'MB', 'GB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
+  const i = Math.min(Math.floor(Math.log(numeric) / Math.log(k)), sizes.length - 1);
+  return parseFloat((numeric / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 };
 
 /** Format a timestamp to a readable date string. */

@@ -1,0 +1,161 @@
+name: VoiceGuard CI & Cloud Deployment
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+  workflow_dispatch:
+
+jobs:
+  backend-test:
+    name: Backend Unit, ORM & Weight Manifest Tests
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Secret pattern scan
+        working-directory: .
+        run: |
+          if git grep -nE 'sb_secret_|-----BEGIN .*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}' -- ':!.github/workflows/*'; then
+            echo "Potential hardcoded secret detected!"
+            exit 1
+          fi
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+
+      - name: Install system audio libs & Python dependencies
+        run: |
+          sudo apt-get update && sudo apt-get install -y --no-install-recommends ffmpeg libsndfile1
+          pip install --upgrade pip
+          pip install -r requirements.txt
+
+      - name: Fetch and SHA-256 verify pretrained model weights
+        run: python scripts/fetch_weights.py
+
+      - name: Run full pytest suite
+        run: pytest -v tests
+
+  frontend-build:
+    name: Frontend Vite Build Verification
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install & build production bundle
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'http://127.0.0.1:8000' }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL || 'https://example-project.supabase.co' }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY || 'sb_publishable_ci_placeholder' }}
+        run: |
+          npm ci
+          npm run build
+          test -f dist/_redirects
+          test -f dist/_headers
+
+  deploy-cloudflare-pages:
+    name: Deploy Frontend to Cloudflare Pages (when configured)
+    needs: [backend-test, frontend-build]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.CLOUDFLARE_PROJECT_NAME != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      deployments: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build production frontend
+        working-directory: frontend
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL }}
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_PUBLISHABLE_KEY: ${{ vars.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          npm ci
+          npm run build
+      - name: Publish to Cloudflare Pages
+        uses: cloudflare/wrangler-action@v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy frontend/dist --project-name=${{ vars.CLOUDFLARE_PROJECT_NAME }} --branch=${{ github.ref_name }}
+
+  deploy-huggingface-space:
+    name: Sync Backend Container to Hugging Face Spaces (when configured)
+    needs: [backend-test]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.HF_SPACE_ID != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Push backend Docker context to Hugging Face Space
+        env:
+          HF_TOKEN: ${{ secrets.HF_TOKEN }}
+          HF_SPACE_ID: ${{ vars.HF_SPACE_ID }}
+        run: |
+          python -m pip install --upgrade huggingface_hub
+          python - <<'PY'
+          import os, shutil, tempfile
+          from pathlib import Path
+          from huggingface_hub import HfApi
+
+          api = HfApi(token=os.environ["HF_TOKEN"])
+          space_id = os.environ["HF_SPACE_ID"]
+          with tempfile.TemporaryDirectory() as tmp:
+              stage = Path(tmp)
+              shutil.copytree("backend/app", stage / "app", ignore=shutil.ignore_patterns("__pycache__", "*.pth", "*.ckpt", "label_encoder.txt"))
+              shutil.copytree("backend/migrations", stage / "migrations")
+              shutil.copytree("backend/scripts", stage / "scripts")
+              for fname in ("Dockerfile", ".dockerignore", "requirements.txt", "alembic.ini", "start.sh"):
+                  shutil.copy2(f"backend/{fname}", stage / fname)
+              (stage / "README.md").write_text(
+                  "---\ntitle: VoiceGuard Backend\nsdk: docker\napp_port: 7860\n---\n",
+                  encoding="utf-8",
+              )
+              api.upload_folder(folder_path=str(stage), repo_id=space_id, repo_type="space", commit_message="Deploy backend from GitHub Actions")
+          PY
+
+  deploy-oracle-vm:
+    name: Deploy Backend to Oracle Cloud VM (when configured)
+    needs: [backend-test]
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master') && vars.OCI_HOST != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Rolling Docker Compose rebuild on Oracle Cloud VM
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ vars.OCI_HOST }}
+          username: ${{ vars.OCI_USER || 'ubuntu' }}
+          key: ${{ secrets.OCI_SSH_KEY }}
+          script: |
+            set -euo pipefail
+            cd ~/voiceguard
+            git fetch origin ${{ github.ref_name }}
+            git tag -f rollback-last-known-good HEAD
+            git checkout ${{ github.ref_name }}
+            git pull --ff-only origin ${{ github.ref_name }}
+            docker compose -f deploy/oracle-cloud/docker-compose.yml up -d --build
+            docker image prune -f

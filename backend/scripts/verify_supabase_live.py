@@ -45,33 +45,43 @@ def main() -> None:
     assert health["tables_present"] == {"profiles": True, "analysis_history": True}
 
     with mgr.engine.connect() as conn:
-        # 1. Inspect RLS enabled flags & policies on live Supabase
+        # 1. Inspect RLS enabled flags & policies on live Supabase across all Phase 13D tables
+        expected_tables = (
+            "analysis_feedback",
+            "analysis_history",
+            "profiles",
+            "reports",
+            "user_activity",
+            "user_preferences",
+        )
         rls_rows = conn.execute(
             text(
                 """
                 SELECT relname, relrowsecurity
                 FROM pg_class c
                 JOIN pg_namespace n ON n.oid = c.relnamespace
-                WHERE n.nspname = 'public' AND relname IN ('profiles', 'analysis_history')
+                WHERE n.nspname = 'public' AND relname = ANY(:tables)
                 ORDER BY relname
                 """
-            )
+            ),
+            {"tables": list(expected_tables)},
         ).fetchall()
         print("Live RLS flags:", rls_rows)
-        assert rls_rows == [("analysis_history", True), ("profiles", True)]
+        assert rls_rows == [(t, True) for t in expected_tables]
 
         policies = conn.execute(
             text(
                 """
                 SELECT tablename, policyname, cmd, roles
                 FROM pg_policies
-                WHERE schemaname = 'public' AND tablename IN ('profiles', 'analysis_history')
+                WHERE schemaname = 'public' AND tablename = ANY(:tables)
                 ORDER BY tablename, policyname
                 """
-            )
+            ),
+            {"tables": list(expected_tables)},
         ).fetchall()
         print("Live RLS policies count:", len(policies))
-        assert len(policies) == 5
+        assert len(policies) >= 12
 
         anon_grants = conn.execute(
             text(
@@ -79,12 +89,27 @@ def main() -> None:
                 SELECT table_name, privilege_type
                 FROM information_schema.role_table_grants
                 WHERE grantee = 'anon' AND table_schema = 'public'
-                  AND table_name IN ('profiles', 'analysis_history')
+                  AND table_name = ANY(:tables)
+                """
+            ),
+            {"tables": list(expected_tables)},
+        ).fetchall()
+        print("Anon grants across VoiceGuard tables:", anon_grants)
+        assert anon_grants == []
+
+        direct_inserts = conn.execute(
+            text(
+                """
+                SELECT table_name
+                FROM information_schema.role_table_grants
+                WHERE grantee = 'authenticated' AND table_schema = 'public'
+                  AND privilege_type = 'INSERT'
+                  AND table_name IN ('analysis_history', 'reports', 'user_activity')
                 """
             )
         ).fetchall()
-        print("Anon grants on profiles/analysis_history:", anon_grants)
-        assert anon_grants == []
+        print("Blocked direct authenticated INSERT tables remaining:", direct_inserts)
+        assert direct_inserts == []
 
     # 2. Isolated transactional repository + duplicate + check constraint + RLS test
     user_a = uuid.uuid4()

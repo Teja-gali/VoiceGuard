@@ -8,6 +8,8 @@ plugins {
 
 val defaultDebugApiUrl =
     (project.findProperty("VOICEGUARD_API_URL") as String?) ?: "http://10.0.2.2:8000"
+val defaultProdApiUrl =
+    (project.findProperty("VOICEGUARD_PROD_API_URL") as String?) ?: "https://api.voiceguard.example.com"
 val supabaseUrl = "https://yydjopahwouaxmoppuxh.supabase.co"
 val supabasePublishableKey = "sb_publishable_R1ixNmfVwQqfgkrrmuBqmA_7OvCFkUX"
 
@@ -42,8 +44,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Production builds strictly enforce HTTPS endpoints
-            buildConfigField("String", "DEFAULT_API_BASE_URL", "\"https://api.voiceguard.example.com\"")
+            // Production builds strictly enforce HTTPS endpoints; override via -PVOICEGUARD_PROD_API_URL=https://...
+            buildConfigField("String", "DEFAULT_API_BASE_URL", "\"$defaultProdApiUrl\"")
             buildConfigField("boolean", "ALLOW_DEBUG_HTTP", "false")
         }
     }

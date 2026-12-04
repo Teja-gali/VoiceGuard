@@ -20,14 +20,15 @@ import {
  * - Reduced motion: Draws a static calm wave composition without continuous rAF loop.
  */
 export default function AudioWaveBackground({ audioAnalyser = null }) {
-  const { isDark, isAuthenticatedTheme } = useTheme();
+  const { isDark, isAuthenticatedTheme, backgroundAnimations, reducedMotion } = useTheme();
   const canvasRef = useRef(null);
   const rafRef = useRef(null);
-  const [staticFallback, setStaticFallback] = useState(false);
+  const [osReducedMotion, setOsReducedMotion] = useState(false);
   const [isVisible, setIsVisible] = useState(true);
   const [busAnalyser, setBusAnalyser] = useState(null);
 
   const activeAnalyser = audioAnalyser || busAnalyser;
+  const staticFallback = Boolean(osReducedMotion || reducedMotion || !backgroundAnimations);
 
   // Monitor reduced-motion preference & page visibility
   useEffect(() => {
@@ -35,7 +36,7 @@ export default function AudioWaveBackground({ audioAnalyser = null }) {
       const reduced =
         typeof window.matchMedia === 'function' &&
         window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-      setStaticFallback(reduced);
+      setOsReducedMotion(reduced);
       setIsVisible(!document.hidden);
     };
 
@@ -224,6 +225,13 @@ export default function AudioWaveBackground({ audioAnalyser = null }) {
       });
     };
 
+    if (!backgroundAnimations) {
+      ctx.clearRect(0, 0, viewportW, viewportH);
+      return () => {
+        window.removeEventListener('resize', resize);
+      };
+    }
+
     if (staticFallback) {
       drawWaves();
       return () => {
@@ -242,7 +250,7 @@ export default function AudioWaveBackground({ audioAnalyser = null }) {
       window.cancelAnimationFrame(rafRef.current);
       window.removeEventListener('resize', resize);
     };
-  }, [isDark, isAuthenticatedTheme, staticFallback, isVisible, activeAnalyser]);
+  }, [isDark, isAuthenticatedTheme, staticFallback, backgroundAnimations, isVisible, activeAnalyser]);
 
   const glowColor = isAuthenticatedTheme
     ? isDark

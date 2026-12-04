@@ -1,16 +1,21 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useLocation } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
+  BarChart3,
   Fingerprint,
   Info,
   Layers,
   Shield,
   Waves,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
+import { useAutoSaveWorkspace } from '../hooks/useAutoSaveWorkspace';
 import {
   analyzeAudioWithAasist,
   validateAudioFile,
@@ -20,7 +25,6 @@ import {
   verifySpeakersWithEcapa,
 } from '../services/speakerApi';
 import { analyzeCombinedVoices } from '../services/combinedApi';
-import { saveAnalysisToHistory } from '../services/historyApi';
 import {
   calculateWaveformData,
   computeSpectrogram,
@@ -33,12 +37,14 @@ import {
 } from '../utils/resultExplanation';
 import {
   buildAudioQualityPdfRows,
+  buildCompactVisualizationSnapshot,
   downloadVoiceGuardPdf,
   renderSpectrogramSnapshotDataUrl,
   renderWaveformSnapshotDataUrl,
 } from '../utils/pdfReport';
 import { formatDuration, formatFileSize } from '../utils';
 import SpeakerAudioSlot from '../components/SpeakerAudioSlot';
+import AnalysisProgressPanel from '../components/AnalysisProgressPanel';
 import DetectionResultCard from '../components/DetectionResultCard';
 import SpeakerResultCard from '../components/SpeakerResultCard';
 import CombinedResultCard from '../components/CombinedResultCard';
@@ -53,28 +59,46 @@ function extractFormatFromFile(file) {
 }
 
 export default function QuickAnalysisPage() {
+  const location = useLocation();
   const { user, profile, session, accessToken, isAuthenticated } = useAuth();
   const { isAuthenticatedTheme } = useTheme();
+  const workspace = useAutoSaveWorkspace(accessToken, isAuthenticated);
 
   const [targetSlot, setTargetSlot] = useState(null);
   const [refSlot, setRefSlot] = useState(null);
   const [showRefOptional, setShowRefOptional] = useState(false);
 
+  const [targetBuffer, setTargetBuffer] = useState(null);
+  const [targetWave, setTargetWave] = useState(null);
+  const [targetSpec, setTargetSpec] = useState(null);
   const [targetAcoustics, setTargetAcoustics] = useState(null);
   const [waveformImgUrl, setWaveformImgUrl] = useState(null);
   const [spectrogramImgUrl, setSpectrogramImgUrl] = useState(null);
+
+  const [zoomLevel, setZoomLevel] = useState(1);
+  const [specPalette, setSpecPalette] = useState('viridis'); // 'viridis' | 'adaptive'
+  const [cursorReadout, setCursorReadout] = useState(null);
+  const [seekPreviewSec, setSeekPreviewSec] = useState(0);
 
   const [activeMode, setActiveMode] = useState(null); // 'detection' | 'speaker_verification' | 'combined'
   const [scanMode, setScanMode] = useState('first_window'); // 'first_window' | 'full_recording'
   const [resultData, setResultData] = useState(null);
   const [analyzedAt, setAnalyzedAt] = useState(null);
   const [analyzing, setAnalyzing] = useState(false);
+  const [progressStage, setProgressStage] = useState('validating');
+  const [progressText, setProgressText] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [parentAnalysisId, setParentAnalysisId] = useState(
+    location.state?.reanalyzeRecord?.id || null
+  );
+  const [reanalyzeNotice] = useState(
+    location.state?.reanalyzeRecord
+      ? `Re-analyzing history item "${location.state.reanalyzeRecord.title || 'Saved Analysis'}": upload or record the audio clip to run a fresh scan linked to this record.`
+      : ''
+  );
 
-  const [savingHistory, setSavingHistory] = useState(false);
-  const [savedHistoryStatus, setSavedHistoryStatus] = useState('');
-  const [historySaveError, setHistorySaveError] = useState('');
-
+  const waveCanvasRef = useRef(null);
+  const specCanvasRef = useRef(null);
   const abortRef = useRef(null);
   const requestIdRef = useRef(0);
   const previousUserIdRef = useRef(user?.id || null);
@@ -88,23 +112,25 @@ export default function QuickAnalysisPage() {
     setAnalyzing(false);
   }, []);
 
-  // Clear sensitive client analysis state when logging out or switching accounts
+  // Clear state cleanly on logout or account switch
   useEffect(() => {
     const nextUserId = user?.id || null;
     if (previousUserIdRef.current !== nextUserId) {
       previousUserIdRef.current = nextUserId;
       cancelInFlight();
+      workspace.resetSaveState();
       setTargetSlot(null);
       setRefSlot(null);
       setShowRefOptional(false);
+      setTargetBuffer(null);
+      setTargetWave(null);
+      setTargetSpec(null);
       setResultData(null);
       setActiveMode(null);
       setAnalyzedAt(null);
       setErrorMsg('');
-      setSavedHistoryStatus('');
-      setHistorySaveError('');
     }
-  }, [user?.id, cancelInFlight]);
+  }, [user?.id, cancelInFlight, workspace]);
 
   useEffect(() => {
     const url = targetSlot?.url;
@@ -126,13 +152,19 @@ export default function QuickAnalysisPage() {
     };
   }, []);
 
-  // Compute genuine client-side acoustic visuals & measurements when target audio changes
+  // Decode target audio once for interactive waveform, Radix-2 STFT spectrogram, acoustics & PDF snapshots
   useEffect(() => {
     let cancelled = false;
     if (!targetSlot?.file) {
+      setTargetBuffer(null);
+      setTargetWave(null);
+      setTargetSpec(null);
       setTargetAcoustics(null);
       setWaveformImgUrl(null);
       setSpectrogramImgUrl(null);
+      setCursorReadout(null);
+      setZoomLevel(1);
+      setSeekPreviewSec(0);
       return undefined;
     }
 
@@ -140,12 +172,16 @@ export default function QuickAnalysisPage() {
       .then((buffer) => {
         if (cancelled) return;
         const stats = measureDecodedAcousticStats(buffer);
-        const wave = calculateWaveformData(buffer, 100);
+        const wave = calculateWaveformData(buffer, 140);
         const spec = computeSpectrogram(buffer, 512, 96);
+        setTargetBuffer(buffer);
+        setTargetWave(wave);
+        setTargetSpec(spec);
         setTargetAcoustics(stats);
         setWaveformImgUrl(
           renderWaveformSnapshotDataUrl(wave?.waveform, {
             isAuthenticated: isAuthenticatedTheme,
+            durationSec: buffer.duration,
           })
         );
         setSpectrogramImgUrl(
@@ -156,6 +192,9 @@ export default function QuickAnalysisPage() {
       })
       .catch(() => {
         if (!cancelled) {
+          setTargetBuffer(null);
+          setTargetWave(null);
+          setTargetSpec(null);
           setTargetAcoustics(null);
           setWaveformImgUrl(null);
           setSpectrogramImgUrl(null);
@@ -167,6 +206,115 @@ export default function QuickAnalysisPage() {
     };
   }, [targetSlot?.file, isAuthenticatedTheme]);
 
+  // Draw zoomed interactive waveform canvas
+  useEffect(() => {
+    const canvas = waveCanvasRef.current;
+    if (!canvas || !targetBuffer) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth || 600;
+    const h = canvas.clientHeight || 130;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.fillStyle = '#090d14';
+    ctx.fillRect(0, 0, w, h);
+
+    const midY = h / 2;
+    ctx.strokeStyle = 'rgba(255,255,255,0.14)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(0, midY);
+    ctx.lineTo(w, midY);
+    ctx.stroke();
+
+    const data = targetBuffer.getChannelData(0);
+    const visibleSamples = Math.max(1, Math.floor(data.length / zoomLevel));
+    const bars = Math.min(180, Math.floor(w / 3));
+    const block = Math.max(1, Math.floor(visibleSamples / bars));
+    const barW = w / bars;
+
+    ctx.fillStyle = isAuthenticatedTheme ? '#F97316' : '#10B981';
+    for (let i = 0; i < bars; i++) {
+      let peak = 0;
+      const start = i * block;
+      const end = Math.min(visibleSamples, start + block);
+      for (let j = start; j < end; j++) {
+        const v = Math.abs(data[j]);
+        if (v > peak) peak = v;
+      }
+      const barH = Math.max(2, peak * (h - 14));
+      ctx.fillRect(i * barW, midY - barH / 2, Math.max(1.5, barW * 0.72), barH);
+    }
+
+    const visibleDuration = targetBuffer.duration / zoomLevel;
+    const cursorPct = Math.max(0, Math.min(1, seekPreviewSec / Math.max(0.01, visibleDuration)));
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(cursorPct * w, 0);
+    ctx.lineTo(cursorPct * w, h);
+    ctx.stroke();
+  }, [targetBuffer, zoomLevel, seekPreviewSec, isAuthenticatedTheme]);
+
+  // Draw interactive 2D STFT spectrogram canvas with 8 kHz reference guide
+  useEffect(() => {
+    const canvas = specCanvasRef.current;
+    if (!canvas || !targetSpec?.slices?.length) return;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const w = canvas.clientWidth || 600;
+    const h = canvas.clientHeight || 150;
+    canvas.width = Math.floor(w * dpr);
+    canvas.height = Math.floor(h * dpr);
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    ctx.fillStyle = '#090d14';
+    ctx.fillRect(0, 0, w, h);
+
+    const { slices, bands, maxFreq = 8000 } = targetSpec;
+    const colW = w / slices.length;
+    const rowH = h / bands;
+
+    for (let x = 0; x < slices.length; x++) {
+      const sl = slices[x];
+      for (let y = 0; y < bands; y++) {
+        const v = (sl[y] || 0) / 255;
+        let r;
+        let g;
+        let b;
+        if (specPalette === 'adaptive' && isAuthenticatedTheme) {
+          r = Math.floor(Math.min(255, 25 + v * 230));
+          g = Math.floor(Math.max(0, v * 165 - 12));
+          b = Math.floor(Math.max(0, 40 - v * 25));
+        } else {
+          // Crisp Viridis-style ramp
+          r = Math.floor(v < 0.5 ? 24 + v * 60 : 54 + (v - 0.5) * 400);
+          g = Math.floor(Math.min(255, 18 + v * 225));
+          b = Math.floor(v < 0.6 ? 80 + v * 160 : Math.max(40, 175 - (v - 0.6) * 260));
+        }
+        ctx.fillStyle = `rgb(${r},${g},${b})`;
+        ctx.fillRect(x * colW, h - (y + 1) * rowH, Math.ceil(colW) + 0.5, Math.ceil(rowH) + 0.5);
+      }
+    }
+
+    if (maxFreq >= 8000) {
+      const y8k = h - (8000 / Math.max(1, maxFreq)) * h;
+      ctx.strokeStyle = 'rgba(248, 113, 113, 0.75)';
+      ctx.setLineDash([5, 4]);
+      ctx.beginPath();
+      ctx.moveTo(0, y8k);
+      ctx.lineTo(w, y8k);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+  }, [targetSpec, specPalette, isAuthenticatedTheme]);
+
   const handleSelectTarget = useCallback(
     (file, knownDurationMs = null) => {
       const validationMsg = validateAudioFile(file, knownDurationMs, { minDurationSec: 0.1 });
@@ -175,6 +323,7 @@ export default function QuickAnalysisPage() {
         return;
       }
       cancelInFlight();
+      workspace.resetSaveState();
       setTargetSlot({
         file,
         url: URL.createObjectURL(file),
@@ -186,10 +335,8 @@ export default function QuickAnalysisPage() {
       setActiveMode(null);
       setAnalyzedAt(null);
       setErrorMsg('');
-      setSavedHistoryStatus('');
-      setHistorySaveError('');
     },
-    [cancelInFlight]
+    [cancelInFlight, workspace]
   );
 
   const handleSelectReference = useCallback(
@@ -202,6 +349,7 @@ export default function QuickAnalysisPage() {
         return;
       }
       cancelInFlight();
+      workspace.resetSaveState();
       setRefSlot({
         file,
         url: URL.createObjectURL(file),
@@ -213,56 +361,52 @@ export default function QuickAnalysisPage() {
       setActiveMode(null);
       setAnalyzedAt(null);
       setErrorMsg('');
-      setSavedHistoryStatus('');
-      setHistorySaveError('');
     },
-    [cancelInFlight]
+    [cancelInFlight, workspace]
   );
 
   const handleRemoveTarget = useCallback(() => {
     cancelInFlight();
+    workspace.resetSaveState();
     setTargetSlot(null);
     setResultData(null);
     setActiveMode(null);
     setAnalyzedAt(null);
     setErrorMsg('');
-    setSavedHistoryStatus('');
-    setHistorySaveError('');
-  }, [cancelInFlight]);
+  }, [cancelInFlight, workspace]);
 
   const handleRemoveRef = useCallback(() => {
     cancelInFlight();
+    workspace.resetSaveState();
     setRefSlot(null);
     setResultData(null);
     setActiveMode(null);
     setAnalyzedAt(null);
     setErrorMsg('');
-    setSavedHistoryStatus('');
-    setHistorySaveError('');
-  }, [cancelInFlight]);
+  }, [cancelInFlight, workspace]);
 
   const handleResetAll = useCallback(() => {
     cancelInFlight();
+    workspace.resetSaveState();
     setTargetSlot(null);
     setRefSlot(null);
     setResultData(null);
     setActiveMode(null);
     setAnalyzedAt(null);
+    setParentAnalysisId(null);
     setErrorMsg('');
-    setSavedHistoryStatus('');
-    setHistorySaveError('');
-  }, [cancelInFlight]);
+  }, [cancelInFlight, workspace]);
 
-  const executeAnalysis = async (requestedMode) => {
+  const executeAnalysis = async (requestedMode, { isReanalyze = false } = {}) => {
     if (!targetSlot?.file) {
-      setErrorMsg('Please upload or record a target voice sample first.');
+      setErrorMsg('Please upload or record a voice sample first.');
       return;
     }
     if (
       (requestedMode === 'speaker_verification' || requestedMode === 'combined') &&
       !refSlot?.file
     ) {
-      setErrorMsg('A reference voice recording is required for speaker verification or combined analysis.');
+      setErrorMsg('A reference voice recording is required for two-audio comparison.');
       return;
     }
 
@@ -271,15 +415,27 @@ export default function QuickAnalysisPage() {
     abortRef.current = controller;
     const reqId = ++requestIdRef.current;
 
+    const priorId = isReanalyze ? workspace.savedRecord?.id || parentAnalysisId : parentAnalysisId;
+    workspace.resetSaveState();
     setAnalyzing(true);
+    setProgressStage('validating');
+    setProgressText('Validating file format, duration boundaries, and size limits...');
     setErrorMsg('');
     setResultData(null);
     setActiveMode(requestedMode);
-    setSavedHistoryStatus('');
-    setHistorySaveError('');
 
     try {
+      setProgressStage('preparing');
+      setProgressText('Preparing audio upload and verified authorization...');
+
       let responsePayload;
+      setProgressStage('inference');
+      setProgressText(
+        requestedMode === 'detection'
+          ? 'Checking audio quality & running AASIST neural inference...'
+          : 'Checking signal quality & running AASIST + ECAPA neural pipeline...'
+      );
+
       if (requestedMode === 'detection') {
         responsePayload = await analyzeAudioWithAasist(targetSlot.file, {
           durationMs: targetSlot.durationMs,
@@ -302,8 +458,13 @@ export default function QuickAnalysisPage() {
       }
 
       if (requestIdRef.current !== reqId) return;
+
+      setProgressStage('processing');
+      setProgressText('Processing model predictions, explanations, and window metrics...');
+
+      const stamp = new Date().toISOString();
       setResultData(responsePayload);
-      setAnalyzedAt(new Date().toISOString());
+      setAnalyzedAt(stamp);
 
       const targetMeta =
         requestedMode === 'detection'
@@ -312,6 +473,27 @@ export default function QuickAnalysisPage() {
       const targetDur = targetMeta?.duration_sec ?? targetMeta?.total_duration_sec;
       if (targetDur && !Number.isFinite(targetSlot.durationMs)) {
         setTargetSlot((prev) => (prev ? { ...prev, durationMs: targetDur * 1000 } : prev));
+      }
+
+      // Stage 4: Automatic history persistence (respects Settings toggle, never blocks result)
+      if (isAuthenticated && responsePayload?.receipt_token) {
+        setProgressStage('saving');
+        setProgressText('Saving verified analysis to History...');
+        const visSnap = buildCompactVisualizationSnapshot({
+          primaryWave: targetWave?.waveform,
+          primarySpec: targetSpec,
+          primaryAcoustics: targetAcoustics,
+        });
+        const saved = await workspace.persistHistory({
+          receiptToken: responsePayload.receipt_token,
+          measuredAcoustics: targetAcoustics,
+          title: targetSlot.name,
+          parentAnalysisId: priorId || null,
+          visualizationSnapshot: visSnap,
+        });
+        if (saved?.id && isReanalyze) {
+          setParentAnalysisId(saved.id);
+        }
       }
     } catch (err) {
       if (err?.name === 'AbortError' || requestIdRef.current !== reqId) return;
@@ -324,37 +506,7 @@ export default function QuickAnalysisPage() {
     }
   };
 
-  const handleSaveToHistory = async () => {
-    if (!isAuthenticated || !accessToken || !resultData?.receipt_token) return;
-    setSavingHistory(true);
-    setHistorySaveError('');
-    setSavedHistoryStatus('');
-    try {
-      const saved = await saveAnalysisToHistory(accessToken, {
-        receiptToken: resultData.receipt_token,
-        measuredAcoustics: targetAcoustics,
-      });
-      setSavedHistoryStatus(
-        saved?.created
-          ? 'Saved to your Supabase analysis history.'
-          : 'Already saved in your Supabase history (duplicate prevented).'
-      );
-    } catch (err) {
-      setHistorySaveError(
-        err?.message ||
-          'Unable to save to Supabase right now. You can still view and download the PDF report.'
-      );
-    } finally {
-      setSavingHistory(false);
-    }
-  };
-
-  const handleDownloadPdf = async () => {
-    if (!resultData || !activeMode) return;
-    const userDisplayName = isAuthenticated
-      ? resolveDisplayUsername(user, profile, session)
-      : 'Guest';
-
+  const buildReportConfig = () => {
     const acousticRows = targetAcoustics
       ? [
           ['RMS Signal Energy', String(targetAcoustics.rms_energy)],
@@ -369,25 +521,42 @@ export default function QuickAnalysisPage() {
         ]
       : [['Measured Acoustics', 'Unavailable for this container or too short']];
 
-    let reportConfig;
+    const visSnap = buildCompactVisualizationSnapshot({
+      primaryWave: targetWave?.waveform,
+      primarySpec: targetSpec,
+      primaryAcoustics: targetAcoustics,
+    });
+
     if (activeMode === 'detection') {
       const meta = resultData.audio_metadata || {};
       const risk = computeRuleBasedDetectionRisk(resultData);
       const covPct = Math.round((resultData.coverage_ratio ?? 1) * 100);
-      reportConfig = {
+      const windowRows = Array.isArray(resultData.window_scores)
+        ? resultData.window_scores.map((w) => [
+            `W${(w.window_index ?? 0) + 1}`,
+            `${Number(w.start_sec || 0).toFixed(2)}s - ${Number(w.end_sec || 0).toFixed(2)}s`,
+            String(w.result || '').toUpperCase(),
+            Number(w.raw_score || 0).toFixed(3),
+            Number(w.spoof_logit || 0).toFixed(3),
+            Number(w.logit_margin || 0).toFixed(3),
+          ])
+        : [];
+      return {
         type: 'detection',
+        analysisCategory: 'quick_analysis',
+        reportTitle: workspace.savedRecord?.title || 'Quick Voice Analysis Report',
         analyzedAt,
         audioRows: [
           {
             role: 'Target',
             filename: targetSlot?.name || meta.filename,
             format: meta.source_format,
-            duration: `${meta.duration_sec?.toFixed?.(2) ?? 'N/A'}s`,
+            duration: `${Number(meta.duration_sec ?? 0).toFixed(2)}s`,
             sampleRate: `${meta.original_sample_rate} -> ${meta.processed_sample_rate} Hz`,
             channels: `${meta.original_channels} -> Mono`,
             analyzedWindow:
               resultData.analysis_mode === 'full_recording' && (resultData.window_count || 1) > 1
-                ? `${resultData.analyzed_duration_sec?.toFixed?.(2)}s (${covPct}% · ${resultData.window_count} win)`
+                ? `${Number(resultData.analyzed_duration_sec ?? 0).toFixed(2)}s (${covPct}% · ${resultData.window_count} win)`
                 : meta.was_trimmed
                 ? `First ~4.04s (${covPct}% coverage)`
                 : meta.was_padded
@@ -397,6 +566,7 @@ export default function QuickAnalysisPage() {
           },
         ],
         resultRows: [
+          ['Analysis Title', workspace.savedRecord?.title || targetSlot?.name || 'Quick Voice Analysis'],
           ['AASIST Prediction', `${String(resultData.result).toUpperCase()} (uncalibrated model output)`],
           ['Rule-Based Risk', risk.label],
           ['Raw Bonafide Logit', resultData.raw_score.toFixed(4)],
@@ -404,6 +574,7 @@ export default function QuickAnalysisPage() {
           ['Logit Margin', resultData.logit_margin.toFixed(4)],
           ['CPU Processing Time', `${Math.round(resultData.processing_time_ms)} ms`],
         ],
+        windowRows,
         whyBullets: buildWhyThisResult({
           mode: 'detection',
           detection: resultData,
@@ -413,36 +584,41 @@ export default function QuickAnalysisPage() {
         qualityRows: buildAudioQualityPdfRows(resultData.audio_quality),
         waveformImageDataUrl: waveformImgUrl,
         spectrogramImageDataUrl: spectrogramImgUrl,
+        visualization_snapshot: visSnap,
         technicalRows: [
           ['AASIST Model', `${resultData.model?.name} (${resultData.model?.version})`],
           ['Pipeline Version', `${resultData.model?.pipeline_version || 'phase12-v1'} (${resultData.analysis_mode || 'first_window'})`],
           ['Device', String(resultData.model?.device || 'cpu').toUpperCase()],
-          ['Window Coverage', `${resultData.analyzed_duration_sec?.toFixed?.(2) ?? '4.04'}s analyzed (${covPct}%, ${resultData.window_count || 1} window${(resultData.window_count || 1) > 1 ? 's' : ''})`],
+          ['Window Coverage', `${Number(resultData.analyzed_duration_sec ?? 4.04).toFixed(2)}s analyzed (${covPct}%, ${resultData.window_count || 1} window${(resultData.window_count || 1) > 1 ? 's' : ''})`],
           ['Limitations', resultData.limitations],
         ],
       };
-    } else if (activeMode === 'speaker_verification') {
+    }
+
+    if (activeMode === 'speaker_verification') {
       const m1 = resultData.audio1_metadata || {};
       const m2 = resultData.audio2_metadata || {};
-      reportConfig = {
-        type: 'speaker_verification',
+      return {
+        type: 'comparison',
+        analysisCategory: 'audio_comparison',
+        reportTitle: workspace.savedRecord?.title || 'Audio Comparison Report',
         analyzedAt,
         audioRows: [
           {
-            role: 'Reference (file1)',
+            role: 'Audio 1 (Reference)',
             filename: refSlot?.name || m1.filename,
             format: m1.source_format,
-            duration: `${m1.duration_sec?.toFixed?.(2)}s`,
+            duration: `${Number(m1.duration_sec ?? 0).toFixed(2)}s`,
             sampleRate: `${m1.original_sample_rate} -> ${m1.processed_sample_rate} Hz`,
             channels: `${m1.original_channels} -> Mono`,
             analyzedWindow: 'Full duration (ECAPA)',
             fileSize: refSlot?.size ? formatFileSize(refSlot.size) : 'N/A',
           },
           {
-            role: 'Suspected / Test (file2)',
+            role: 'Audio 2 (Comparison)',
             filename: targetSlot?.name || m2.filename,
             format: m2.source_format,
-            duration: `${m2.duration_sec?.toFixed?.(2)}s`,
+            duration: `${Number(m2.duration_sec ?? 0).toFixed(2)}s`,
             sampleRate: `${m2.original_sample_rate} -> ${m2.processed_sample_rate} Hz`,
             channels: `${m2.original_channels} -> Mono`,
             analyzedWindow: 'Full duration (ECAPA)',
@@ -464,80 +640,113 @@ export default function QuickAnalysisPage() {
         }),
         acousticRows,
         qualityRows: [
-          ...buildAudioQualityPdfRows(resultData.audio1_quality, 'Reference'),
-          ...buildAudioQualityPdfRows(resultData.audio2_quality, 'Comparison'),
+          ...buildAudioQualityPdfRows(resultData.audio1_quality, 'Audio 1'),
+          ...buildAudioQualityPdfRows(resultData.audio2_quality, 'Audio 2'),
         ],
         waveformImageDataUrl: waveformImgUrl,
         spectrogramImageDataUrl: spectrogramImgUrl,
+        visualization_snapshot: visSnap,
         technicalRows: [
           ['ECAPA Model', `${resultData.model?.name} (${resultData.model?.version})`],
           ['Pipeline Version', resultData.model?.pipeline_version || 'phase12-v1'],
           ['Limitations', resultData.limitations],
         ],
       };
-    } else {
-      const m1 = resultData.audio1_metadata || {};
-      const m2 = resultData.audio2_metadata || {};
-      reportConfig = {
-        type: 'combined',
-        analyzedAt,
-        audioRows: [
-          {
-            role: 'Reference (file1)',
-            filename: refSlot?.name || m1.filename,
-            format: m1.source_format,
-            duration: `${m1.total_duration_sec}s`,
-            sampleRate: `${m1.original_sample_rate} -> ${m1.processed_sample_rate} Hz`,
-            channels: `${m1.original_channels} -> Mono`,
-            analyzedWindow: `${m1.aasist_analyzed_duration_sec}s (${Math.round((m1.coverage_ratio ?? 1) * 100)}% · ${m1.window_count || 1} win)`,
-            fileSize: refSlot?.size ? formatFileSize(refSlot.size) : 'N/A',
-          },
-          {
-            role: 'Suspected (file2)',
-            filename: targetSlot?.name || m2.filename,
-            format: m2.source_format,
-            duration: `${m2.total_duration_sec}s`,
-            sampleRate: `${m2.original_sample_rate} -> ${m2.processed_sample_rate} Hz`,
-            channels: `${m2.original_channels} -> Mono`,
-            analyzedWindow: `${m2.aasist_analyzed_duration_sec}s (${Math.round((m2.coverage_ratio ?? 1) * 100)}% · ${m2.window_count || 1} win)`,
-            fileSize: targetSlot?.size ? formatFileSize(targetSlot.size) : 'N/A',
-          },
-        ],
-        resultRows: [
-          ['Combined Rule-Based Assessment', `${resultData.combined_assessment} (${resultData.risk_level})`],
-          ['Reliability Status', `${resultData.reliability_status || 'reliable'}${resultData.is_inconclusive ? ' (inconclusive)' : ''}`],
-          ['Reference Reliability', resultData.reference_reliable ? 'Reliable (Genuine)' : 'UNTRUSTED (Spoof Flagged)'],
-          ['Reference AASIST Prediction', `${resultData.reference_authenticity?.result} (bonafide ${resultData.reference_authenticity?.raw_score?.toFixed?.(4)})`],
-          ['Suspected AASIST Prediction', `${resultData.suspected_authenticity?.result} (bonafide ${resultData.suspected_authenticity?.raw_score?.toFixed?.(4)})`],
-          ['ECAPA Speaker Prediction', `${resultData.speaker_verification?.result} (cosine ${resultData.speaker_verification?.cosine_similarity?.toFixed?.(4)}, threshold ${resultData.speaker_verification?.threshold?.toFixed?.(2)})`],
-          ['Identity Conclusion Trusted', resultData.identity_conclusion_trusted ? 'Yes' : 'Withheld'],
-          ['Total CPU Time', `${resultData.processing_times_ms?.total_ms?.toFixed?.(1)} ms`],
-        ],
-        whyBullets: buildWhyThisResult({
-          mode: 'combined',
-          combined: resultData,
-          acoustics: targetAcoustics,
-        }),
-        acousticRows,
-        qualityRows: [
-          ...buildAudioQualityPdfRows(resultData.audio1_quality, 'Reference'),
-          ...buildAudioQualityPdfRows(resultData.audio2_quality, 'Suspected'),
-        ],
-        waveformImageDataUrl: waveformImgUrl,
-        spectrogramImageDataUrl: spectrogramImgUrl,
-        technicalRows: [
-          ['AASIST Model', `${resultData.models?.aasist?.name} (${resultData.models?.aasist?.version})`],
-          ['ECAPA Model', `${resultData.models?.ecapa?.name} (${resultData.models?.ecapa?.version})`],
-          ['Pipeline Version', resultData.models?.pipeline_version || 'phase12-v1'],
-          ['Limitations', resultData.limitations],
-        ],
-      };
     }
 
-    await downloadVoiceGuardPdf(reportConfig, {
+    const m1 = resultData.audio1_metadata || {};
+    const m2 = resultData.audio2_metadata || {};
+    return {
+      type: 'combined',
+      analysisCategory: 'combined_analysis',
+      reportTitle: workspace.savedRecord?.title || 'Combined Audio Comparison Report',
+      analyzedAt,
+      audioRows: [
+        {
+          role: 'Audio 1 (Reference)',
+          filename: refSlot?.name || m1.filename,
+          format: m1.source_format,
+          duration: `${Number(m1.total_duration_sec ?? 0).toFixed(2)}s`,
+          sampleRate: `${m1.original_sample_rate} -> ${m1.processed_sample_rate} Hz`,
+          channels: `${m1.original_channels} -> Mono`,
+          analyzedWindow: `${Number(m1.aasist_analyzed_duration_sec ?? 0).toFixed(2)}s (${Math.round((m1.coverage_ratio ?? 1) * 100)}% · ${m1.window_count || 1} win)`,
+          fileSize: refSlot?.size ? formatFileSize(refSlot.size) : 'N/A',
+        },
+        {
+          role: 'Audio 2 (Comparison)',
+          filename: targetSlot?.name || m2.filename,
+          format: m2.source_format,
+          duration: `${Number(m2.total_duration_sec ?? 0).toFixed(2)}s`,
+          sampleRate: `${m2.original_sample_rate} -> ${m2.processed_sample_rate} Hz`,
+          channels: `${m2.original_channels} -> Mono`,
+          analyzedWindow: `${Number(m2.aasist_analyzed_duration_sec ?? 0).toFixed(2)}s (${Math.round((m2.coverage_ratio ?? 1) * 100)}% · ${m2.window_count || 1} win)`,
+          fileSize: targetSlot?.size ? formatFileSize(targetSlot.size) : 'N/A',
+        },
+      ],
+      resultRows: [
+        ['Combined Rule-Based Assessment', `${resultData.combined_assessment} (${resultData.risk_level})`],
+        ['Reliability Status', `${resultData.reliability_status || 'reliable'}${resultData.is_inconclusive ? ' (inconclusive)' : ''}`],
+        ['Reference Reliability', resultData.reference_reliable ? 'Reliable (Genuine)' : 'UNTRUSTED (Spoof Flagged)'],
+        ['Audio 1 AASIST Prediction', `${resultData.reference_authenticity?.result} (bonafide ${resultData.reference_authenticity?.raw_score?.toFixed?.(4)})`],
+        ['Audio 2 AASIST Prediction', `${resultData.suspected_authenticity?.result} (bonafide ${resultData.suspected_authenticity?.raw_score?.toFixed?.(4)})`],
+        ['ECAPA Identity Match', `${resultData.speaker_verification?.result} (cosine ${resultData.speaker_verification?.cosine_similarity?.toFixed?.(4)}, threshold ${resultData.speaker_verification?.threshold?.toFixed?.(2)})`],
+        ['Identity Conclusion Trusted', resultData.identity_conclusion_trusted ? 'Yes' : 'Withheld'],
+        ['Total CPU Time', `${resultData.processing_times_ms?.total_ms?.toFixed?.(1)} ms`],
+      ],
+      whyBullets: buildWhyThisResult({
+        mode: 'combined',
+        combined: resultData,
+        acoustics: targetAcoustics,
+      }),
+      acousticRows,
+      qualityRows: [
+        ...buildAudioQualityPdfRows(resultData.audio1_quality, 'Audio 1'),
+        ...buildAudioQualityPdfRows(resultData.audio2_quality, 'Audio 2'),
+      ],
+      waveformImageDataUrl: waveformImgUrl,
+      spectrogramImageDataUrl: spectrogramImgUrl,
+      visualization_snapshot: visSnap,
+      technicalRows: [
+        ['AASIST Model', `${resultData.models?.aasist?.name} (${resultData.models?.aasist?.version})`],
+        ['ECAPA Model', `${resultData.models?.ecapa?.name} (${resultData.models?.ecapa?.version})`],
+        ['Pipeline Version', resultData.models?.pipeline_version || 'phase12-v1'],
+        ['Limitations', resultData.limitations],
+      ],
+    };
+  };
+
+  const handleDownloadPdf = async () => {
+    if (!resultData || !activeMode) return;
+    const userDisplayName = isAuthenticated
+      ? resolveDisplayUsername(user, profile, session)
+      : 'Guest';
+    const reportConfig = buildReportConfig();
+    const { reportId } = await downloadVoiceGuardPdf(reportConfig, {
       isAuthenticated,
       userName: userDisplayName,
       shareOnMobile: true,
+    });
+
+    const cat =
+      activeMode === 'detection'
+        ? 'quick_analysis'
+        : activeMode === 'speaker_verification'
+        ? 'audio_comparison'
+        : 'combined_analysis';
+    const resLabel =
+      activeMode === 'combined' ? resultData.assessment_code : resultData.result;
+
+    await workspace.autoSavePdfReport({
+      analysisId: workspace.savedRecord?.id || null,
+      reportCode: reportId,
+      title: workspace.savedRecord?.title || targetSlot?.name || 'Quick Voice Analysis Report',
+      analysisCategory: cat,
+      analysisResult: String(resLabel || 'completed'),
+      snapshotPayload: {
+        ...reportConfig,
+        waveformImageDataUrl: undefined,
+        spectrogramImageDataUrl: undefined,
+      },
     });
   };
 
@@ -551,11 +760,18 @@ export default function QuickAnalysisPage() {
             Quick Voice Analysis
           </h1>
           <p className="text-white/85 text-sm sm:text-base max-w-3xl leading-relaxed">
-            Upload, drag-and-drop, or record audio for real pretrained AASIST deepfake detection.
-            Add an optional second reference recording to unlock ECAPA-TDNN speaker verification and
-            combined analysis, inspect visualizations, and export a printable A4 PDF report.
+            AI voice detection, genuine vocal analysis, signal quality inspection, zoomed time-domain
+            waveforms, 2D STFT spectrograms, pitch metrics, and Quick Scan or Full Recording Scan
+            in one workspace.
           </p>
         </div>
+
+        {reanalyzeNotice && (
+          <div className="glass-card p-4 border border-brand-400/40 text-xs sm:text-sm text-white flex items-start gap-2.5">
+            <Info className="h-4 w-4 text-brand-300 flex-shrink-0 mt-0.5" />
+            <span>{reanalyzeNotice}</span>
+          </div>
+        )}
 
         {/* Audio Inputs Grid */}
         <div className="grid lg:grid-cols-2 gap-6 items-start">
@@ -563,8 +779,8 @@ export default function QuickAnalysisPage() {
           <div className="space-y-3">
             <SpeakerAudioSlot
               inputId="quick-target-audio-input"
-              title="Target Voice Sample"
-              badgeText="file (required)"
+              title="Voice Recording Input"
+              badgeText="Required Audio"
               accentClass="bg-brand-500/25 text-brand-300"
               icon={Shield}
               slotState={targetSlot}
@@ -578,8 +794,9 @@ export default function QuickAnalysisPage() {
                 setErrorMsg('');
               }}
               onError={(msg) => setErrorMsg(msg)}
-              uploadPrompt="Upload or Drop Target Audio"
-              roleLabel="Target"
+              uploadPrompt="Upload or Drop Audio File"
+              roleLabel="Voice Sample"
+              recordButtonLabel="Record Audio"
             />
             {targetSlot && (
               <div className="glass-card px-4 py-3 text-xs text-white/85 flex flex-wrap gap-4 justify-between">
@@ -597,6 +814,11 @@ export default function QuickAnalysisPage() {
                       : 'Resolving...'}
                   </strong>
                 </span>
+                {targetAcoustics?.sample_rate_hz && (
+                  <span>
+                    Sample Rate: <strong>{targetAcoustics.sample_rate_hz} Hz</strong>
+                  </span>
+                )}
               </div>
             )}
           </div>
@@ -607,23 +829,22 @@ export default function QuickAnalysisPage() {
               <div className="glass-card p-6 flex flex-col justify-between h-full">
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="eyebrow">Optional Step</span>
-                    <span className="text-xs text-white/65">Speaker Match &amp; Combined</span>
+                    <span className="eyebrow">Optional Two-Audio Check</span>
+                    <span className="text-xs text-white/65">Identity + Combined</span>
                   </div>
                   <h2 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
                     <Fingerprint className="h-5 w-5 text-brand-300" />
-                    Add Optional Reference Voice
+                    Add Optional Reference Recording
                   </h2>
                   <p className="text-xs sm:text-sm text-white/80 leading-relaxed mb-4">
-                    Need to verify whether the target voice matches a known speaker or detect
-                    possible voice cloning? Attach a clean 3&ndash;10 second reference recording
-                    from the trusted speaker.
+                    Optionally attach a known human reference recording to run combined deepfake
+                    detection and identity matching, or use the dedicated Audio Comparison page.
                   </p>
                   <div className="rounded-xl bg-black/25 border border-white/10 p-3 text-xs text-white/75 flex items-start gap-2 mb-5">
                     <Info className="h-4 w-4 text-brand-300 flex-shrink-0 mt-0.5" />
                     <span>
-                      Without a reference recording, VoiceGuard runs deepfake detection only and
-                      never invents a speaker verification score.
+                      Single-recording analysis runs AASIST deepfake detection only and never
+                      invents speaker identity claims.
                     </span>
                   </div>
                 </div>
@@ -632,15 +853,15 @@ export default function QuickAnalysisPage() {
                   onClick={() => setShowRefOptional(true)}
                   className="btn-secondary w-full py-3"
                 >
-                  <Fingerprint className="h-4 w-4" /> Attach Reference Voice
+                  <Fingerprint className="h-4 w-4" /> Attach Reference Recording
                 </button>
               </div>
             ) : (
               <>
                 <SpeakerAudioSlot
                   inputId="quick-ref-audio-input"
-                  title="Optional Reference Voice"
-                  badgeText="file1 (optional)"
+                  title="Optional Reference Recording"
+                  badgeText="Optional"
                   accentClass="bg-amber-500/20 text-amber-300"
                   icon={Fingerprint}
                   slotState={refSlot}
@@ -657,70 +878,116 @@ export default function QuickAnalysisPage() {
                     setErrorMsg('');
                   }}
                   onError={(msg) => setErrorMsg(msg)}
-                  uploadPrompt="Upload Reference Voice (3-10s clear speech)"
+                  uploadPrompt="Upload Reference Voice (3–10s clear speech)"
                   roleLabel="Reference"
+                  recordButtonLabel="Record Audio"
                 />
-                {refSlot && (
-                  <div className="glass-card px-4 py-3 text-xs text-white/85 flex flex-wrap gap-4 justify-between">
-                    <span>
-                      Format: <strong>{extractFormatFromFile(refSlot.file)}</strong>
-                    </span>
-                    <span>
-                      Size: <strong>{formatFileSize(refSlot.size)}</strong>
-                    </span>
-                    <span>
-                      Duration:{' '}
-                      <strong>
-                        {Number.isFinite(refSlot.durationMs)
-                          ? formatDuration(refSlot.durationMs)
-                          : 'Resolving...'}
-                      </strong>
-                    </span>
-                  </div>
-                )}
               </>
             )}
           </div>
         </div>
 
-        {/* Client-side Real Signal Inspection Preview */}
-        {(waveformImgUrl || spectrogramImgUrl || targetAcoustics) && (
-          <div className="glass-card p-6 space-y-5">
+        {/* Integrated Interactive Waveform, STFT Spectrogram, Pitch & Frequency Inspector */}
+        {targetBuffer && (
+          <div className="glass-card p-6 space-y-5" data-testid="integrated-dsp-panel">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
                 <Waves className="h-5 w-5 text-brand-300" />
-                Signal Visualizations &amp; Measured Acoustic Properties
+                Waveform Visualization, Spectrogram &amp; Acoustic Metrics
               </h2>
               <span className="text-xs px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/15 text-white/80">
-                Measured in Browser (Separate from Neural Models)
+                Measured Signal Properties (Separate from Neural Models)
               </span>
             </div>
 
-            <div className="grid md:grid-cols-2 gap-4">
-              {waveformImgUrl && (
-                <div className="rounded-xl bg-black/35 border border-white/10 p-3">
-                  <div className="text-xs font-semibold text-white/80 mb-2">
-                    Time-Domain Waveform
+            <div className="grid lg:grid-cols-2 gap-5">
+              {/* Interactive Zoomed Waveform */}
+              <div className="rounded-xl bg-black/35 border border-white/10 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-white flex items-center gap-1.5">
+                    <BarChart3 className="h-4 w-4 text-brand-300" />
+                    Interactive Waveform ({zoomLevel}x · View 0.00s–
+                    {(targetBuffer.duration / zoomLevel).toFixed(2)}s)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setZoomLevel((z) => Math.max(1, z / 2))}
+                      disabled={zoomLevel <= 1}
+                      aria-label="Zoom out waveform"
+                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40"
+                    >
+                      <ZoomOut className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setZoomLevel((z) => Math.min(8, z * 2))}
+                      disabled={zoomLevel >= 8}
+                      aria-label="Zoom in waveform"
+                      className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 disabled:opacity-40"
+                    >
+                      <ZoomIn className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                  <img
-                    src={waveformImgUrl}
-                    alt="Measured audio waveform"
-                    className="w-full h-32 object-fill rounded-lg"
-                  />
                 </div>
-              )}
-              {spectrogramImgUrl && (
-                <div className="rounded-xl bg-black/35 border border-white/10 p-3">
-                  <div className="text-xs font-semibold text-white/80 mb-2">
-                    Frequency-Domain 2D STFT Spectrogram
+                <canvas
+                  ref={waveCanvasRef}
+                  data-testid="quick-waveform-canvas"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                    setSeekPreviewSec(ratio * (targetBuffer.duration / zoomLevel));
+                  }}
+                  className="w-full h-32 rounded-lg cursor-crosshair"
+                />
+              </div>
+
+              {/* Interactive STFT Spectrogram */}
+              <div className="rounded-xl bg-black/35 border border-white/10 p-3.5 space-y-2.5">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <span className="font-semibold text-white flex items-center gap-1.5">
+                    <Waves className="h-4 w-4 text-brand-300" />
+                    2D STFT Spectrogram (Red guide = 8 kHz)
+                  </span>
+                  <div className="flex items-center gap-1">
+                    {['viridis', 'adaptive'].map((pal) => (
+                      <button
+                        key={pal}
+                        type="button"
+                        onClick={() => setSpecPalette(pal)}
+                        className={`px-2 py-1 rounded-md capitalize font-medium transition ${
+                          specPalette === pal
+                            ? 'bg-brand-500 text-white'
+                            : 'bg-white/10 text-white/70 hover:text-white'
+                        }`}
+                      >
+                        {pal}
+                      </button>
+                    ))}
                   </div>
-                  <img
-                    src={spectrogramImgUrl}
-                    alt="Measured audio spectrogram"
-                    className="w-full h-32 object-fill rounded-lg"
-                  />
                 </div>
-              )}
+                <canvas
+                  ref={specCanvasRef}
+                  data-testid="quick-spectrogram-canvas"
+                  onMouseMove={(e) => {
+                    if (!targetSpec) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const xRatio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
+                    const yRatio = 1 - Math.max(0, Math.min(1, (e.clientY - rect.top) / Math.max(1, rect.height)));
+                    setCursorReadout({
+                      timeSec: (xRatio * (targetSpec.durationSec || targetBuffer.duration)).toFixed(2),
+                      freqHz: Math.round(yRatio * (targetSpec.maxFreq || 8000)),
+                    });
+                  }}
+                  onMouseLeave={() => setCursorReadout(null)}
+                  className="w-full h-32 rounded-lg cursor-crosshair"
+                />
+                {cursorReadout && (
+                  <div className="text-[11px] font-mono text-white/75">
+                    Cursor: {cursorReadout.timeSec}s · {cursorReadout.freqHz} Hz
+                  </div>
+                )}
+              </div>
             </div>
 
             {targetAcoustics && (
@@ -765,42 +1032,44 @@ export default function QuickAnalysisPage() {
             </h2>
             <span className="text-xs text-white/70">
               {refSlot?.file
-                ? 'Reference & Target loaded — Combined, ECAPA, or AASIST ready'
+                ? 'Target & Reference loaded — Combined or Single scan ready'
                 : scanMode === 'full_recording'
-                ? 'Full Recording Scan — checks sequential windows beyond ~4.04s'
-                : 'Validated Baseline — AASIST scores first ~4.04s window'}
+                ? 'Full Recording Scan — evaluates all sequential ~4.04s windows'
+                : 'Quick Scan — scores baseline ~4.04s AASIST window'}
             </span>
           </div>
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-black/25 border border-white/10 p-3 text-xs">
             <div>
-              <span className="font-semibold text-white">AASIST Window Mode:</span>{' '}
+              <span className="font-semibold text-white">Scan Mode:</span>{' '}
               <span className="text-white/70">
-                First-window (~4.04s) is recommended default; enable Full Recording Scan to check for splices after 4.04s.
+                Quick Scan covers the first ~4.04s baseline; Full Recording Scan checks sequential windows.
               </span>
             </div>
             <div className="inline-flex rounded-lg bg-black/40 border border-white/10 p-1 self-start sm:self-auto flex-shrink-0">
               <button
                 type="button"
                 onClick={() => setScanMode('first_window')}
+                data-testid="scan-mode-quick-btn"
                 className={`px-3 py-1.5 rounded-md font-semibold transition ${
                   scanMode === 'first_window'
                     ? 'bg-brand-500 text-white'
                     : 'text-white/70 hover:text-white'
                 }`}
               >
-                Baseline (~4.04s)
+                Quick Scan
               </button>
               <button
                 type="button"
                 onClick={() => setScanMode('full_recording')}
+                data-testid="scan-mode-full-btn"
                 className={`px-3 py-1.5 rounded-md font-semibold transition ${
                   scanMode === 'full_recording'
                     ? 'bg-brand-500 text-white'
                     : 'text-white/70 hover:text-white'
                 }`}
               >
-                Full Recording
+                Full Recording Scan
               </button>
             </div>
           </div>
@@ -810,9 +1079,10 @@ export default function QuickAnalysisPage() {
               type="button"
               onClick={() => executeAnalysis('detection')}
               disabled={analyzing || !targetSlot?.file}
+              data-testid="analyze-voice-btn"
               className="w-full btn-primary py-4 text-base"
             >
-              {analyzing ? 'Running AASIST Deepfake Detection...' : 'Analyze Voice'}
+              {analyzing ? 'Running Voice Analysis...' : 'Analyze Voice'}
             </button>
           ) : (
             <div className="grid sm:grid-cols-3 gap-3">
@@ -835,8 +1105,8 @@ export default function QuickAnalysisPage() {
               >
                 <Fingerprint className="h-4 w-4" />
                 {analyzing && activeMode === 'speaker_verification'
-                  ? 'Verifying Speaker...'
-                  : 'Verify Speaker (ECAPA)'}
+                  ? 'Comparing Identity...'
+                  : 'Identity Match Only'}
               </button>
               <button
                 type="button"
@@ -847,7 +1117,7 @@ export default function QuickAnalysisPage() {
                 <Shield className="h-4 w-4" />
                 {analyzing && activeMode === 'detection'
                   ? 'Detecting Spoof...'
-                  : 'Detect AI Only (AASIST)'}
+                  : 'Single Voice Scan'}
               </button>
             </div>
           )}
@@ -862,38 +1132,18 @@ export default function QuickAnalysisPage() {
             </div>
           )}
 
-          {historySaveError && (
-            <div
-              role="alert"
-              className="p-3.5 rounded-xl bg-amber-500/20 border border-amber-400/40 text-amber-100 text-sm flex items-start gap-2"
-            >
-              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-              <span>{historySaveError}</span>
-            </div>
-          )}
-
           <AnimatePresence>
             {analyzing && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                className="py-8 flex flex-col items-center justify-center gap-3"
               >
-                <div className="relative">
-                  <div className="absolute inset-0 rounded-full bg-brand-500/25 blur-xl animate-pulse" />
-                  <div className="relative h-14 w-14 rounded-full border-4 border-white/15 border-t-brand-400 animate-spin" />
-                </div>
-                <p className="mt-2 text-sm text-white/80 text-center">
-                  Running CPU inference on FastAPI backend...
-                </p>
-                <button
-                  type="button"
-                  onClick={cancelInFlight}
-                  className="btn-secondary text-xs py-2 px-4"
-                >
-                  Cancel Analysis
-                </button>
+                <AnalysisProgressPanel
+                  activeStage={progressStage}
+                  statusText={progressText}
+                  onCancel={cancelInFlight}
+                />
               </motion.div>
             )}
           </AnimatePresence>
@@ -907,9 +1157,18 @@ export default function QuickAnalysisPage() {
               acoustics={targetAcoustics}
               analyzedAt={analyzedAt}
               onDownloadReport={handleDownloadPdf}
-              onSaveToHistory={isAuthenticated ? handleSaveToHistory : null}
-              savingHistory={savingHistory}
-              savedHistoryStatus={savedHistoryStatus}
+              onSaveToHistory={workspace.manualSave}
+              savingHistory={workspace.savingHistory}
+              savedRecord={workspace.savedRecord}
+              onRenameAnalysis={workspace.renameSavedAnalysis}
+              onReanalyze={() => executeAnalysis('detection', { isReanalyze: true })}
+              autoSaveStatus={workspace.autoSaveStatus}
+              autoSaveMessage={workspace.autoSaveMessage}
+              onRetrySave={workspace.retrySave}
+              reportSavedNotice={workspace.reportSavedNotice}
+              accessToken={accessToken}
+              playbackTimeSec={seekPreviewSec}
+              onSeekAudioSec={(sec) => setSeekPreviewSec(sec)}
               isAuthenticated={isAuthenticated}
               onReset={handleResetAll}
             />
@@ -920,9 +1179,16 @@ export default function QuickAnalysisPage() {
               verification={resultData}
               analyzedAt={analyzedAt}
               onDownloadReport={handleDownloadPdf}
-              onSaveToHistory={isAuthenticated ? handleSaveToHistory : null}
-              savingHistory={savingHistory}
-              savedHistoryStatus={savedHistoryStatus}
+              onSaveToHistory={workspace.manualSave}
+              savingHistory={workspace.savingHistory}
+              savedRecord={workspace.savedRecord}
+              onRenameAnalysis={workspace.renameSavedAnalysis}
+              onReanalyze={() => executeAnalysis('speaker_verification', { isReanalyze: true })}
+              autoSaveStatus={workspace.autoSaveStatus}
+              autoSaveMessage={workspace.autoSaveMessage}
+              onRetrySave={workspace.retrySave}
+              reportSavedNotice={workspace.reportSavedNotice}
+              accessToken={accessToken}
               isAuthenticated={isAuthenticated}
               onReset={handleResetAll}
             />
@@ -934,9 +1200,16 @@ export default function QuickAnalysisPage() {
               acoustics={targetAcoustics}
               analyzedAt={analyzedAt}
               onDownloadReport={handleDownloadPdf}
-              onSaveToHistory={isAuthenticated ? handleSaveToHistory : null}
-              savingHistory={savingHistory}
-              savedHistoryStatus={savedHistoryStatus}
+              onSaveToHistory={workspace.manualSave}
+              savingHistory={workspace.savingHistory}
+              savedRecord={workspace.savedRecord}
+              onRenameAnalysis={workspace.renameSavedAnalysis}
+              onReanalyze={() => executeAnalysis('combined', { isReanalyze: true })}
+              autoSaveStatus={workspace.autoSaveStatus}
+              autoSaveMessage={workspace.autoSaveMessage}
+              onRetrySave={workspace.retrySave}
+              reportSavedNotice={workspace.reportSavedNotice}
+              accessToken={accessToken}
               isAuthenticated={isAuthenticated}
               onReset={handleResetAll}
             />

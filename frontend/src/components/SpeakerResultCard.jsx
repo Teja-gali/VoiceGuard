@@ -1,20 +1,17 @@
 import {
   AlertTriangle,
-  BookmarkCheck,
-  BookmarkPlus,
   CheckCircle2,
   Clock,
   Cpu,
-  Download,
   FileAudio,
   Info,
-  RotateCcw,
   ShieldAlert,
   XCircle,
 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import { buildWhyThisResult } from '../utils/resultExplanation';
 import AudioQualityBanner from './AudioQualityBanner';
+import AnalysisResultActionsBar from './AnalysisResultActionsBar';
 
 function AudioMetaBlock({ label, meta }) {
   if (!meta) return null;
@@ -59,14 +56,24 @@ export default function SpeakerResultCard({
   onSaveToHistory,
   savingHistory = false,
   savedHistoryStatus = '',
+  savedRecord = null,
+  onRenameAnalysis = null,
+  onReanalyze = null,
+  autoSaveStatus = '',
+  autoSaveMessage = '',
+  onRetrySave = null,
+  reportSavedNotice = '',
+  accessToken = null,
   isAuthenticated = false,
   onReset,
-  title = 'ECAPA-TDNN Verification Result',
+  title = 'Audio Comparison — Identity Match Result',
 }) {
   if (!verification) return null;
 
   const isSameSpeaker = verification.result === 'same_speaker';
-  const verdictText = isSameSpeaker
+  const verdictText = verification.is_inconclusive
+    ? 'Inconclusive (Borderline Similarity or Quality Caution)'
+    : isSameSpeaker
     ? 'Same Speaker (model prediction)'
     : 'Different Speaker (model prediction)';
   const model = verification.model || {};
@@ -173,8 +180,8 @@ export default function SpeakerResultCard({
           <ShieldAlert className="h-3.5 w-3.5" /> Authenticity Notice
         </h3>
         <p className="text-xs text-white/85 leading-relaxed">
-          A speaker match does not guarantee that the audio is genuine human speech. Run AASIST
-          deepfake detection or Combined Analysis to check for synthetic artifacts.
+          Vocal similarity does not prove genuine human speech: cloned or synthetic speech may still
+          match the target speaker. Run Combined Analysis to evaluate authenticity for both clips.
         </p>
       </div>
 
@@ -220,37 +227,25 @@ export default function SpeakerResultCard({
         <p className="text-xs text-white/85 leading-relaxed">{verification.limitations}</p>
       </div>
 
-      {savedHistoryStatus && (
-        <div className="mb-4 p-3 rounded-xl bg-brand-500/20 border border-brand-400/40 text-xs text-white flex items-center gap-2">
-          <BookmarkCheck className="h-4 w-4 text-brand-300 flex-shrink-0" />
-          <span>{savedHistoryStatus}</span>
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex flex-col sm:flex-row gap-3">
-        {onDownloadReport && (
-          <button type="button" onClick={onDownloadReport} className="flex-1 btn-primary py-3">
-            <Download className="h-4 w-4" /> Download PDF Report
-          </button>
-        )}
-        {isAuthenticated && onSaveToHistory && (
-          <button
-            type="button"
-            onClick={onSaveToHistory}
-            disabled={savingHistory}
-            className="flex-1 btn-secondary py-3"
-          >
-            <BookmarkPlus className="h-4 w-4" />
-            {savingHistory ? 'Saving...' : 'Save to History'}
-          </button>
-        )}
-        {onReset && (
-          <button type="button" onClick={onReset} className="flex-1 btn-secondary py-3">
-            <RotateCcw className="h-4 w-4" /> Compare Again
-          </button>
-        )}
-      </div>
+      <AnalysisResultActionsBar
+        savedRecord={savedRecord}
+        onRenameAnalysis={onRenameAnalysis}
+        onDownloadReport={onDownloadReport}
+        onReanalyze={onReanalyze}
+        onReset={onReset}
+        resetLabel="Compare Another Pair"
+        onSaveToHistory={onSaveToHistory}
+        savingHistory={savingHistory}
+        savedHistoryStatus={savedHistoryStatus}
+        autoSaveStatus={autoSaveStatus}
+        autoSaveMessage={autoSaveMessage}
+        onRetrySave={onRetrySave}
+        reportSavedNotice={reportSavedNotice}
+        isAuthenticated={isAuthenticated}
+        accessToken={accessToken}
+        feedbackType="speaker"
+        modelVersion={model.version || model.name}
+      />
     </motion.div>
   );
 }

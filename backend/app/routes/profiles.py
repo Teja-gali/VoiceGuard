@@ -10,6 +10,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from app.auth import AuthenticatedUser, get_current_user
 from app.database.connection import DatabaseError, DatabaseManager, sanitize_db_error
 from app.database.repositories import ProfileRepository
+from app.database.repositories.workspace import ActivityRepository
 from app.schemas.profile import (
     AuthIdentityResponse,
     ProfileResponse,
@@ -85,12 +86,25 @@ async def get_my_profile(
         return _to_profile_response(profile, current_user)
 
     try:
-        return await db_manager.run_in_user_session(current_user.id, _op)
+        resp = await db_manager.run_in_user_session(current_user.id, _op)
     except (DatabaseError, SQLAlchemyError, OSError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=sanitize_db_error(exc),
         ) from exc
+
+    try:
+        await db_manager.run_in_session(
+            lambda session: ActivityRepository.record_event(
+                session,
+                user_id=current_user.id,
+                event_type="profile_updated",
+                summary=f"Updated display profile ({resp.full_name or 'unnamed'})",
+            )
+        )
+    except Exception:
+        pass
+    return resp
 
 
 @router.patch(
@@ -134,12 +148,25 @@ async def update_my_profile(
         return _to_profile_response(profile, current_user)
 
     try:
-        return await db_manager.run_in_user_session(current_user.id, _op)
+        resp = await db_manager.run_in_user_session(current_user.id, _op)
     except (DatabaseError, SQLAlchemyError, OSError) as exc:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail=sanitize_db_error(exc),
         ) from exc
+
+    try:
+        await db_manager.run_in_session(
+            lambda session: ActivityRepository.record_event(
+                session,
+                user_id=current_user.id,
+                event_type="profile_updated",
+                summary=f"Updated display profile ({resp.full_name or 'unnamed'})",
+            )
+        )
+    except Exception:
+        pass
+    return resp
 
 
 @router.get(

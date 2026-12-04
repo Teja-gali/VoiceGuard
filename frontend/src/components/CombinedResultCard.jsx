@@ -1,21 +1,19 @@
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
-  BookmarkCheck,
-  BookmarkPlus,
   CheckCircle2,
   Clock,
   Cpu,
-  Download,
   Fingerprint,
   Info,
-  RotateCcw,
   ShieldAlert,
   ShieldCheck,
   ShieldQuestion,
 } from 'lucide-react';
 import { buildWhyThisResult } from '../utils/resultExplanation';
 import AudioQualityBanner from './AudioQualityBanner';
+import SuspiciousTimelinePanel from './SuspiciousTimelinePanel';
+import AnalysisResultActionsBar from './AnalysisResultActionsBar';
 
 const RISK_STYLES = {
   low: {
@@ -141,7 +139,7 @@ function SpeakerMiniCard({ speaker, identityTrusted }) {
       <div>
         <div className="flex items-center justify-between gap-2 mb-3">
           <span className="text-xs uppercase tracking-wider text-white/50 font-semibold">
-            Speaker Verification (ECAPA-TDNN)
+            Identity Match (ECAPA-TDNN)
           </span>
           <span className="text-[11px] px-2 py-0.5 rounded-full bg-white/[0.07] text-white/75 border border-white/10">
             Model Prediction
@@ -228,6 +226,14 @@ export default function CombinedResultCard({
   onSaveToHistory,
   savingHistory = false,
   savedHistoryStatus = '',
+  savedRecord = null,
+  onRenameAnalysis = null,
+  onReanalyze = null,
+  autoSaveStatus = '',
+  autoSaveMessage = '',
+  onRetrySave = null,
+  reportSavedNotice = '',
+  accessToken = null,
   isAuthenticated = false,
   onReset,
 }) {
@@ -443,51 +449,39 @@ export default function CombinedResultCard({
         )}
       </div>
 
+      {/* Window-Level Timeline for Suspected Track */}
+      {Array.isArray(suspAuth?.window_scores) && suspAuth.window_scores.length > 0 && (
+        <SuspiciousTimelinePanel
+          windowScores={suspAuth.window_scores}
+          totalDurationSec={meta2?.total_duration_sec}
+        />
+      )}
+
       {/* Limitations */}
       <div className="rounded-2xl border border-amber-400/35 bg-amber-500/15 p-4 text-xs text-white/85 leading-relaxed">
         <span className="font-semibold text-amber-200">Model &amp; Pipeline Limitations: </span>
         {analysis.limitations}
       </div>
 
-      {savedHistoryStatus && (
-        <div className="p-3 rounded-xl bg-brand-500/20 border border-brand-400/40 text-xs text-white flex items-center gap-2">
-          <BookmarkCheck className="h-4 w-4 text-brand-300 flex-shrink-0" />
-          <span>{savedHistoryStatus}</span>
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex flex-col sm:flex-row flex-wrap gap-3">
-        {onDownloadReport && (
-          <button
-            type="button"
-            onClick={onDownloadReport}
-            className="btn-primary text-sm flex-1"
-          >
-            <Download className="h-4 w-4" /> Download PDF Report
-          </button>
-        )}
-        {isAuthenticated && onSaveToHistory && (
-          <button
-            type="button"
-            onClick={onSaveToHistory}
-            disabled={savingHistory}
-            className="btn-secondary text-sm flex-1"
-          >
-            <BookmarkPlus className="h-4 w-4" />
-            {savingHistory ? 'Saving...' : 'Save to History'}
-          </button>
-        )}
-        {onReset && (
-          <button
-            type="button"
-            onClick={onReset}
-            className="btn-secondary text-sm flex-1"
-          >
-            <RotateCcw className="h-4 w-4" /> Analyze Again
-          </button>
-        )}
-      </div>
+      <AnalysisResultActionsBar
+        savedRecord={savedRecord}
+        onRenameAnalysis={onRenameAnalysis}
+        onDownloadReport={onDownloadReport}
+        onReanalyze={onReanalyze}
+        onReset={onReset}
+        resetLabel="Compare Another Pair"
+        onSaveToHistory={onSaveToHistory}
+        savingHistory={savingHistory}
+        savedHistoryStatus={savedHistoryStatus}
+        autoSaveStatus={autoSaveStatus}
+        autoSaveMessage={autoSaveMessage}
+        onRetrySave={onRetrySave}
+        reportSavedNotice={reportSavedNotice}
+        isAuthenticated={isAuthenticated}
+        accessToken={accessToken}
+        feedbackType="speaker"
+        modelVersion={`${models?.aasist?.version || 'AASIST'} + ${models?.ecapa?.version || 'ECAPA'}`}
+      />
     </motion.div>
   );
 }

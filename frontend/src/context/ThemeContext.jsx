@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, useCallback, useMemo } from 'react';
 import { useAuth } from './AuthContext';
+import { getPreferences } from '../services/workspaceApi';
 
 const ThemeContext = createContext({
   theme: 'dark',
@@ -8,6 +9,10 @@ const ThemeContext = createContext({
   setThemePreference: () => {},
   isDark: true,
   isAuthenticatedTheme: false,
+  backgroundAnimations: true,
+  setBackgroundAnimations: () => {},
+  reducedMotion: false,
+  setReducedMotionPreference: () => {},
 });
 
 function applyDocumentTheme(theme, isAuthenticated) {
@@ -21,7 +26,7 @@ function applyDocumentTheme(theme, isAuthenticated) {
 }
 
 export const ThemeProvider = ({ children }) => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, accessToken } = useAuth();
   const [theme, setTheme] = useState(() => {
     try {
       const stored = localStorage.getItem('voiceguard-theme');
@@ -29,6 +34,24 @@ export const ThemeProvider = ({ children }) => {
       return window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark';
     } catch {
       return 'dark';
+    }
+  });
+
+  const [backgroundAnimations, setBackgroundAnimationsState] = useState(() => {
+    try {
+      const stored = localStorage.getItem('voiceguard-bg-animations');
+      return stored === null ? true : stored === 'true';
+    } catch {
+      return true;
+    }
+  });
+
+  const [reducedMotion, setReducedMotionState] = useState(() => {
+    try {
+      const stored = localStorage.getItem('voiceguard-reduced-motion');
+      return stored === 'true';
+    } catch {
+      return false;
     }
   });
 
@@ -41,7 +64,7 @@ export const ThemeProvider = ({ children }) => {
       try {
         localStorage.setItem('voiceguard-theme', resolved);
       } catch {
-        // Ignore storage errors in restricted environments
+        // Ignore storage errors
       }
       applyDocumentTheme(resolved, isAuthenticated);
     },
@@ -52,9 +75,49 @@ export const ThemeProvider = ({ children }) => {
     setThemePreference(theme === 'dark' ? 'light' : 'dark');
   }, [theme, setThemePreference]);
 
+  const setBackgroundAnimations = useCallback((nextVal) => {
+    const clean = Boolean(nextVal);
+    setBackgroundAnimationsState(clean);
+    try {
+      localStorage.setItem('voiceguard-bg-animations', String(clean));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
+  const setReducedMotionPreference = useCallback((nextVal) => {
+    const clean = Boolean(nextVal);
+    setReducedMotionState(clean);
+    try {
+      localStorage.setItem('voiceguard-reduced-motion', String(clean));
+    } catch {
+      // Ignore storage errors
+    }
+  }, []);
+
   useEffect(() => {
     applyDocumentTheme(theme, isAuthenticated);
   }, [theme, isAuthenticated]);
+
+  // Hydrate appearance settings from Supabase preferences when signed in
+  useEffect(() => {
+    let active = true;
+    if (!isAuthenticated || !accessToken) return undefined;
+    getPreferences(accessToken)
+      .then((prefs) => {
+        if (!active || !prefs) return;
+        if (typeof prefs.background_animations === 'boolean') {
+          setBackgroundAnimations(prefs.background_animations);
+        }
+        if (typeof prefs.reduced_motion === 'boolean') {
+          setReducedMotionPreference(prefs.reduced_motion);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isAuthenticated, accessToken, setBackgroundAnimations, setReducedMotionPreference]);
 
   const value = useMemo(
     () => ({
@@ -64,8 +127,22 @@ export const ThemeProvider = ({ children }) => {
       setThemePreference,
       isDark,
       isAuthenticatedTheme: isAuthenticated,
+      backgroundAnimations,
+      setBackgroundAnimations,
+      reducedMotion,
+      setReducedMotionPreference,
     }),
-    [theme, isAuthenticated, toggleTheme, setThemePreference, isDark]
+    [
+      theme,
+      isAuthenticated,
+      toggleTheme,
+      setThemePreference,
+      isDark,
+      backgroundAnimations,
+      setBackgroundAnimations,
+      reducedMotion,
+      setReducedMotionPreference,
+    ]
   );
 
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;

@@ -22,6 +22,7 @@ from app.routes.health import router as health_router
 from app.routes.history import router as history_router
 from app.routes.profiles import router as profiles_router
 from app.routes.speaker import router as speaker_router
+from app.routes.workspace import router as workspace_router
 from app.services.combined_service import CombinedService
 from app.services.deepfake_service import DeepfakeService
 from app.services.speaker_service import SpeakerService
@@ -84,15 +85,12 @@ def create_app() -> FastAPI:
         lifespan=lifespan,
     )
 
-    # CORS: allow the Vite dev server (port 5173) and local origins.
+    # CORS: allow local development origins plus configured production frontends.
+    cors_regex = (settings.CORS_ORIGIN_REGEX or "").strip() or None
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=[
-            "http://localhost:5173",
-            "http://127.0.0.1:5173",
-            "http://localhost:3000",
-            "http://127.0.0.1:3000",
-        ],
+        allow_origins=settings.get_cors_origins(),
+        allow_origin_regex=cors_regex,
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
@@ -105,6 +103,7 @@ def create_app() -> FastAPI:
     app.include_router(combined_router)
     app.include_router(profiles_router)
     app.include_router(history_router)
+    app.include_router(workspace_router)
 
     @app.get("/", tags=["meta"])
     def root() -> dict:

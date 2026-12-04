@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import secrets
 import time
+import uuid
 from typing import Any, Literal
 
 from jose import JWTError, jwt
@@ -42,6 +43,7 @@ def _extract_summary_fields(
         model = dict(result_payload.get("model") or {})
         return {
             "analysis_type": "detection",
+            "analysis_category": "quick_analysis",
             "analysis_result": result_label,
             "risk_assessment": risk_assessment,
             "audio_metadata": meta,
@@ -60,6 +62,7 @@ def _extract_summary_fields(
             "detailed_result": {
                 "score_interpretation": result_payload.get("score_interpretation"),
                 "limitations": result_payload.get("limitations"),
+                "rule_based_risk": result_payload.get("rule_based_risk"),
                 "risk_basis": (
                     (result_payload.get("rule_based_risk") or {}).get("basis")
                     or "Rule-based label derived from AASIST uncalibrated prediction ('spoof' -> high, 'genuine' -> low)."
@@ -69,6 +72,7 @@ def _extract_summary_fields(
                 "window_count": result_payload.get("window_count", 1),
                 "analyzed_duration_sec": result_payload.get("analyzed_duration_sec"),
                 "coverage_ratio": result_payload.get("coverage_ratio"),
+                "window_scores": list(result_payload.get("window_scores") or [])[:32],
                 "is_inconclusive": bool(result_payload.get("is_inconclusive", False)),
                 "audio_quality": result_payload.get("audio_quality"),
                 "why_this_result": result_payload.get("why_this_result"),
@@ -82,6 +86,7 @@ def _extract_summary_fields(
         ecapa_model = dict(result_payload.get("model") or {})
         return {
             "analysis_type": "speaker_verification",
+            "analysis_category": "audio_comparison",
             "analysis_result": result_label,
             "risk_assessment": None,
             "audio_metadata": {
@@ -118,6 +123,7 @@ def _extract_summary_fields(
     timings = dict(result_payload.get("processing_times_ms") or {})
     return {
         "analysis_type": "combined",
+        "analysis_category": "combined_analysis",
         "analysis_result": str(result_payload["assessment_code"]),
         "risk_assessment": str(result_payload["risk_level"]),
         "audio_metadata": {
@@ -169,6 +175,7 @@ def sign_analysis_receipt(
     extracted = sanitize_jsonb_payload(_extract_summary_fields(analysis_type, result_payload))
     claims: dict[str, Any] = {
         "iss": _RECEIPT_ISSUER,
+        "jti": str(uuid.uuid4()),
         "iat": now,
         "exp": now + _RECEIPT_TTL_SEC,
         "analyzed_at_utc": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now)),
@@ -214,4 +221,5 @@ def verify_analysis_receipt(
         raise ValueError("Malformed analysis receipt payload.")
 
     payload["analyzed_at_utc"] = decoded.get("analyzed_at_utc")
+    payload["receipt_id"] = decoded.get("jti")
     return payload

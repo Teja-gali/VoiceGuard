@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -8,9 +8,10 @@ import {
   Moon,
   LogIn,
   LogOut,
-  User,
-  UserPlus,
+  Settings,
   History,
+  FileText,
+  LayoutDashboard,
   ChevronDown,
 } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
@@ -26,24 +27,33 @@ export default function Navbar() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const dropdownRef = useRef(null);
 
   const navLinks = user
     ? [
         { path: '/home', label: 'Home' },
-        { path: '/quick-analysis', label: 'Quick Voice Analysis' },
-        { path: '/features', label: 'Features' },
+        { path: '/quick-analysis', label: 'Quick Analysis' },
+        { path: '/audio-comparison', label: 'Audio Comparison' },
+        { path: '/dashboard', label: 'Dashboard' },
         { path: '/history', label: 'History' },
-        { path: '/profile', label: 'Profile' },
+        { path: '/reports', label: 'Reports' },
       ]
-    : [
-        { path: '/home', label: 'Home' },
-        { path: '/features', label: 'Features' },
-      ];
+    : [{ path: '/home', label: 'Home' }];
 
   useEffect(() => {
     const onScroll = () => setScrolled(window.scrollY > 16);
     window.addEventListener('scroll', onScroll, { passive: true });
     return () => window.removeEventListener('scroll', onScroll);
+  }, []);
+
+  useEffect(() => {
+    const onDocClick = (e) => {
+      if (dropdownRef.current && !dropdownRef.current.contains(e.target)) {
+        setProfileOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
   }, []);
 
   const closeMobile = () => setMobileOpen(false);
@@ -84,7 +94,7 @@ export default function Navbar() {
                   to={link.path}
                   onClick={closeMobile}
                   className={clsx(
-                    'px-3.5 py-2 rounded-xl text-sm font-medium transition-all duration-200 whitespace-nowrap border',
+                    'px-2.5 xl:px-3.5 py-2 rounded-xl text-xs xl:text-sm font-medium transition-all duration-200 whitespace-nowrap border',
                     active
                       ? isAuthenticatedTheme
                         ? 'bg-brand-500/25 text-white border-brand-400/50 shadow-glow'
@@ -116,6 +126,7 @@ export default function Navbar() {
                 <div className="h-9 w-20 rounded-xl bg-white/[0.08] animate-pulse" />
               ) : user ? (
                 <motion.div
+                  ref={dropdownRef}
                   initial={{ opacity: 0, y: 8 }}
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: -8 }}
@@ -124,6 +135,7 @@ export default function Navbar() {
                   <button
                     type="button"
                     onClick={() => setProfileOpen(!profileOpen)}
+                    data-testid="navbar-profile-btn"
                     className="flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium text-white hover:bg-white/[0.08] border border-white/20 hover:border-brand-400/40 transition min-h-[44px]"
                     aria-expanded={profileOpen}
                   >
@@ -138,7 +150,7 @@ export default function Navbar() {
                         user.name?.charAt(0).toUpperCase() || 'U'
                       )}
                     </div>
-                    <span className="max-w-[130px] truncate">{user.name}</span>
+                    <span className="max-w-[120px] truncate">{user.name}</span>
                     <ChevronDown className="h-4 w-4" />
                   </button>
                   {profileOpen && (
@@ -146,14 +158,21 @@ export default function Navbar() {
                       initial={{ opacity: 0, y: -8 }}
                       animate={{ opacity: 1, y: 0 }}
                       exit={{ opacity: 0, y: -8 }}
-                      className="glass-card absolute right-0 mt-2 w-48 p-2 shadow-glow border border-brand-400/40"
+                      className="glass-card absolute right-0 mt-2 w-56 p-2 shadow-glow border border-brand-400/40"
                     >
                       <Link
                         to="/profile"
                         onClick={() => setProfileOpen(false)}
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white hover:bg-brand-500/20 transition"
                       >
-                        <User className="h-4 w-4 text-brand-400" /> Profile
+                        <Settings className="h-4 w-4 text-brand-400" /> Profile &amp; Settings
+                      </Link>
+                      <Link
+                        to="/dashboard"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white hover:bg-brand-500/20 transition"
+                      >
+                        <LayoutDashboard className="h-4 w-4 text-brand-400" /> Dashboard
                       </Link>
                       <Link
                         to="/history"
@@ -161,6 +180,13 @@ export default function Navbar() {
                         className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white hover:bg-brand-500/20 transition"
                       >
                         <History className="h-4 w-4 text-brand-400" /> History
+                      </Link>
+                      <Link
+                        to="/reports"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2 rounded-lg px-3 py-2 text-sm text-white hover:bg-brand-500/20 transition"
+                      >
+                        <FileText className="h-4 w-4 text-brand-400" /> Reports
                       </Link>
                       <hr className="my-2 border-white/15" />
                       <button
@@ -184,7 +210,7 @@ export default function Navbar() {
                     <LogIn className="h-4 w-4" /> Login
                   </Link>
                   <Link to="/register" className="btn-primary py-2 px-4 text-sm">
-                    <UserPlus className="h-4 w-4" /> Register
+                    Register
                   </Link>
                 </motion.div>
               )}
@@ -235,20 +261,29 @@ export default function Navbar() {
                 })}
                 <hr className="my-3 border-white/15" />
                 {user ? (
-                  <button
-                    type="button"
-                    onClick={handleLogout}
-                    className="btn w-full justify-center bg-red-500/20 text-white border border-red-400/40 hover:bg-red-500/30"
-                  >
-                    <LogOut className="h-4 w-4" /> Logout
-                  </button>
+                  <div className="space-y-2">
+                    <Link
+                      to="/profile"
+                      onClick={closeMobile}
+                      className="block px-4 py-3 rounded-xl text-base font-medium text-white/85 hover:bg-white/[0.08] hover:text-white min-h-[44px]"
+                    >
+                      Profile &amp; Settings
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={handleLogout}
+                      className="btn w-full justify-center bg-red-500/20 text-white border border-red-400/40 hover:bg-red-500/30"
+                    >
+                      <LogOut className="h-4 w-4" /> Logout
+                    </button>
+                  </div>
                 ) : (
                   <div className="grid grid-cols-2 gap-2 pt-1">
                     <Link to="/login" onClick={closeMobile} className="btn-secondary justify-center">
                       <LogIn className="h-4 w-4" /> Login
                     </Link>
                     <Link to="/register" onClick={closeMobile} className="btn-primary justify-center">
-                      <UserPlus className="h-4 w-4" /> Register
+                      Register
                     </Link>
                   </div>
                 )}

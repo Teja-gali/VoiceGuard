@@ -1,0 +1,40 @@
+services:
+  voiceguard-api:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+    container_name: voiceguard-api
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      - HOST=0.0.0.0
+      - PORT=8000
+      - APP_ENV=production
+      - DEBUG=False
+    expose:
+      - "8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=5); exit(0 if r.status == 200 else 1)"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: voiceguard-caddy
+    restart: unless-stopped
+    depends_on:
+      - voiceguard-api
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+
+volumes:
+  caddy_data:
+  caddy_config:

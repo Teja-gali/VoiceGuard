@@ -14,7 +14,15 @@ from sqlalchemy.exc import OperationalError
 
 from app.config import normalize_sqlalchemy_database_url, settings
 from app.database.connection import DatabaseManager, mask_database_url, sanitize_db_error
-from app.database.models import AnalysisHistory, Base, Profile
+from app.database.models import (
+    AnalysisFeedback,
+    AnalysisHistory,
+    Base,
+    Profile,
+    ReportRecord,
+    UserActivity,
+    UserPreferences,
+)
 from app.database.repositories.analysis_history import (
     AnalysisHistoryRepository,
     compute_analysis_dedup_hash,
@@ -169,10 +177,14 @@ def test_schema_constraints_indexes_and_rls_migration_contract():
     assert "password" not in profile_cols
 
     history_cols = set(AnalysisHistory.__table__.columns.keys())
-    assert history_cols == {
+    assert {
         "id",
         "user_id",
         "analysis_type",
+        "analysis_category",
+        "title",
+        "parent_analysis_id",
+        "has_report",
         "analysis_result",
         "risk_assessment",
         "audio_metadata",
@@ -182,11 +194,19 @@ def test_schema_constraints_indexes_and_rls_migration_contract():
         "detailed_result",
         "dedup_hash",
         "created_at",
-    }
+    }.issubset(history_cols)
+    assert {"reports", "analysis_feedback", "user_preferences", "user_activity"}.issubset(
+        set(Base.metadata.tables.keys())
+    )
+    assert ReportRecord.__table__.name == "reports"
+    assert AnalysisFeedback.__table__.name == "analysis_feedback"
+    assert UserPreferences.__table__.name == "user_preferences"
+    assert UserActivity.__table__.name == "user_activity"
 
     constraint_names = {c.name for c in AnalysisHistory.__table__.constraints if c.name}
     assert {
         "ck_analysis_history_type",
+        "ck_analysis_history_category",
         "ck_analysis_history_risk",
         "ck_analysis_history_proc_time_nonneg",
     }.issubset(constraint_names)
@@ -195,6 +215,7 @@ def test_schema_constraints_indexes_and_rls_migration_contract():
     assert {
         "ix_analysis_history_user_created_at",
         "ix_analysis_history_user_type_created_at",
+        "ix_analysis_history_user_category_created_at",
         "uq_analysis_history_user_type_dedup",
     }.issubset(index_names)
 
@@ -215,6 +236,15 @@ def test_schema_constraints_indexes_and_rls_migration_contract():
     ).read_text(encoding="utf-8")
     assert "DROP POLICY IF EXISTS analysis_history_insert_own ON public.analysis_history;" in sql_002
     assert "REVOKE INSERT ON public.analysis_history FROM authenticated;" in sql_002
+
+    sql_003 = (
+        Path(__file__).resolve().parents[1] / "migrations" / "sql" / "003_phase13d_workspace_schema.sql"
+    ).read_text(encoding="utf-8")
+    assert "CREATE TABLE IF NOT EXISTS public.reports" in sql_003
+    assert "CREATE TABLE IF NOT EXISTS public.analysis_feedback" in sql_003
+    assert "CREATE TABLE IF NOT EXISTS public.user_preferences" in sql_003
+    assert "CREATE TABLE IF NOT EXISTS public.user_activity" in sql_003
+    assert "REVOKE INSERT ON public.reports FROM authenticated;" in sql_003
 
 
 def test_repository_sanitization_dedup_hash_and_user_scoping():

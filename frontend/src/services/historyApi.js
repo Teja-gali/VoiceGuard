@@ -13,10 +13,13 @@ async function _parseJson(response) {
   }
 }
 
-async function _authorizedFetch(path, { accessToken = null, method = 'GET', body = null } = {}) {
+export async function authorizedBackendFetch(
+  path,
+  { accessToken = null, method = 'GET', body = null, responseType = 'json' } = {}
+) {
   const token = await resolveSupabaseAccessToken(accessToken);
   if (!token) {
-    throw new DetectionApiError('Sign in is required to access analysis history.', {
+    throw new DetectionApiError('Sign in is required for this operation.', {
       status: 401,
       code: 'AUTH_REQUIRED',
     });
@@ -48,6 +51,17 @@ async function _authorizedFetch(path, { accessToken = null, method = 'GET', body
     });
   }
 
+  if (responseType === 'blob') {
+    if (!response.ok) {
+      const errJson = await _parseJson(response);
+      throw new DetectionApiError(
+        errJson?.detail || `Export failed (HTTP ${response.status}).`,
+        { status: response.status, detail: errJson }
+      );
+    }
+    return response;
+  }
+
   const payload = await _parseJson(response);
   if (!response.ok) {
     throw new DetectionApiError(
@@ -60,7 +74,13 @@ async function _authorizedFetch(path, { accessToken = null, method = 'GET', body
 
 export async function saveAnalysisToHistory(
   accessToken,
-  { receiptToken, measuredAcoustics = null }
+  {
+    receiptToken,
+    measuredAcoustics = null,
+    title = null,
+    parentAnalysisId = null,
+    visualizationSnapshot = null,
+  }
 ) {
   if (!receiptToken) {
     throw new DetectionApiError(
@@ -68,28 +88,48 @@ export async function saveAnalysisToHistory(
     );
   }
 
-  return _authorizedFetch('/api/history', {
+  return authorizedBackendFetch('/api/history', {
     accessToken,
     method: 'POST',
     body: {
       receipt_token: receiptToken,
       measured_acoustics: measuredAcoustics || null,
+      ...(title ? { title } : {}),
+      ...(parentAnalysisId ? { parent_analysis_id: parentAnalysisId } : {}),
+      ...(visualizationSnapshot ? { visualization_snapshot: visualizationSnapshot } : {}),
     },
   });
 }
 
 export async function listAnalysisHistory(
   accessToken,
-  { analysisType = '', analysisResult = '', limit = 20, offset = 0 } = {}
+  {
+    analysisType = '',
+    analysisCategory = '',
+    analysisResult = '',
+    search = '',
+    dateFrom = '',
+    dateTo = '',
+    sort = 'newest',
+    limit = 20,
+    offset = 0,
+  } = {}
 ) {
   const params = new URLSearchParams({
     limit: String(limit),
     offset: String(offset),
+    sort,
   });
   if (analysisType) params.set('analysis_type', analysisType);
+  if (analysisCategory && analysisCategory !== 'all') {
+    params.set('analysis_category', analysisCategory);
+  }
   if (analysisResult) params.set('analysis_result', analysisResult);
+  if (search) params.set('search', search);
+  if (dateFrom) params.set('date_from', dateFrom);
+  if (dateTo) params.set('date_to', dateTo);
 
-  return _authorizedFetch(`/api/history?${params.toString()}`, {
+  return authorizedBackendFetch(`/api/history?${params.toString()}`, {
     accessToken,
     method: 'GET',
   });
@@ -97,22 +137,62 @@ export async function listAnalysisHistory(
 
 export async function getHistoryDashboard(accessToken, { limit = 5 } = {}) {
   const params = new URLSearchParams({ limit: String(limit) });
-  return _authorizedFetch(`/api/history/dashboard?${params.toString()}`, {
+  return authorizedBackendFetch(`/api/history/dashboard?${params.toString()}`, {
     accessToken,
     method: 'GET',
   });
 }
 
 export async function getHistoryRecordById(accessToken, recordId) {
-  return _authorizedFetch(`/api/history/${encodeURIComponent(recordId)}`, {
+  return authorizedBackendFetch(`/api/history/${encodeURIComponent(recordId)}`, {
     accessToken,
     method: 'GET',
   });
 }
 
+export async function renameHistoryRecord(accessToken, recordId, title) {
+  return authorizedBackendFetch(`/api/history/${encodeURIComponent(recordId)}`, {
+    accessToken,
+    method: 'PATCH',
+    body: { title: String(title || '').trim() },
+  });
+}
+
 export async function deleteHistoryRecord(accessToken, recordId) {
-  return _authorizedFetch(`/api/history/${encodeURIComponent(recordId)}`, {
+  return authorizedBackendFetch(`/api/history/${encodeURIComponent(recordId)}`, {
     accessToken,
     method: 'DELETE',
   });
+}
+
+export async function deleteAllAnalysisHistory(accessToken) {
+  return authorizedBackendFetch('/api/history', {
+    accessToken,
+    method: 'DELETE',
+  });
+}
+
+export async function exportHistoryCsv(
+  accessToken,
+  { analysisCategory = 'all', dateFrom = '', dateTo = '' } = {}
+) {
+  const params = new URLSearchParams();
+  if (analysisCategory && analysisCategory !== 'all') {
+    params.set('analysis_category', analysisCategory);
+  }
+  if (dateFrom) params.set('date_from', dateFrom);
+  if (dateTo) params.set('date_to', dateTo);
+
+  const qs = params.toString();
+  const resp = await authorizedBackendFetch(`/api/history/export/csv${qs ? `?${qs}` : ''}`, {
+    accessToken,
+    method: 'GET',
+    responseType: 'blob',
+  });
+  const blob = await resp.blob();
+  const stamp = new Date().toISOString().slice(0, 10);
+  return {
+    blob,
+    filename: `VoiceGuard_History_${stamp}.csv`,
+  };
 }

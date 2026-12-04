@@ -74,9 +74,12 @@ class Settings(BaseSettings):
     APP_ENV: str = "development"
     DEBUG: bool = True
 
-    # --- Server ---
+    # --- Server & CORS ---
     HOST: str = "127.0.0.1"
     PORT: int = 8000
+    CORS_ORIGINS: str = ""
+    CORS_ORIGIN_REGEX: str = ""
+    ALLOW_LOCAL_CORS: bool = True
 
     # --- Supabase & PostgreSQL ---
     SUPABASE_URL: str = ""
@@ -148,6 +151,24 @@ class Settings(BaseSettings):
         """Return the official Supabase Auth JWKS URL."""
         issuer = self.get_supabase_issuer()
         return f"{issuer}/.well-known/jwks.json" if issuer else ""
+
+    def get_cors_origins(self) -> list[str]:
+        """Return deduplicated allowed CORS origins parsed from CORS_ORIGINS."""
+        origins: list[str] = []
+        if self.ALLOW_LOCAL_CORS:
+            origins.extend(
+                [
+                    "http://localhost:5173",
+                    "http://127.0.0.1:5173",
+                    "http://localhost:3000",
+                    "http://127.0.0.1:3000",
+                ]
+            )
+        for item in (self.CORS_ORIGINS or "").split(","):
+            clean = item.strip().rstrip("/")
+            if clean and clean not in origins:
+                origins.append(clean)
+        return origins
 
 
 settings = Settings()
