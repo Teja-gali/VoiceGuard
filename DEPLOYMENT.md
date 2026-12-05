@@ -9,7 +9,7 @@ Measured backend process memory with **PyTorch CPU + AASIST + ECAPA-TDNN** loade
 
 Because peak memory exceeds 512 MB free containers, deploy the backend on a free host with >= 4 GB RAM:
 1. **Frontend:** Cloudflare Pages (Free Plan — unlimited bandwidth, 500 builds/month, automatic GitHub deploys & instant rollback, `$0/mo`).
-2. **Backend Option A (Always-On VM, Zero Cold Start):** Oracle Cloud Always Free `VM.Standard.A1.Flex` (Ampere ARM64, up to 4 OCPU & 24 GB RAM free, `$0/mo`) using `deploy/oracle-cloud/docker-compose.yml` + Caddy HTTPS.
+2. **Backend Option A (Always-On VM, Zero Cold Start):** Oracle Cloud Always Free `VM.Standard.A1.Flex` (Ampere ARM64, Always Free allocation of **2 OCPUs + 12 GB RAM** via 1,500 OCPU-hours & 9,000 GB-hours/month, **200 GB** total block storage, **10 TB/month** outbound egress, `$0/mo`) using `deploy/oracle-cloud/docker-compose.yml` + Caddy HTTPS. Avoid `VM.Standard.E2.1.Micro` (1 GB RAM is insufficient for `1,018.7 MB` peak commit).
 3. **Backend Option B (Zero Credit Card Docker Host):** Hugging Face Spaces Free Docker tier (`2 vCPU`, `16 GB RAM`, persistent `https://*.hf.space` HTTPS domain, `$0/mo`, sleeps after 48h inactivity).
 4. **Database & Auth:** Existing Supabase PostgreSQL + Supabase Auth (Free Plan, `$0/mo`), with all users, `analysis_history`, `reports`, `analysis_feedback`, `user_preferences`, and `user_activity` preserved.
 
@@ -47,9 +47,10 @@ cd android
 ./gradlew assembleRelease -PVOICEGUARD_PROD_API_URL=https://<your-backend-domain>
 ```
 
-## Rollback Support
+## GitHub Repository & Rollback Support
 
-- **GitHub / Code Rollback:** Annotated baseline tag `pre-phase14-backup` marks the pre-deployment snapshot; run `git revert <commit>` and push to trigger clean CI redeployment.
+- **Private Repository:** `https://github.com/Teja-gali/VoiceGuard.git` (default branch: `main`, backup tag: `pre-phase14-backup`).
+- **GitHub / Code Rollback:** Annotated baseline tag `pre-phase14-backup` marks the pre-deployment snapshot; run `git revert <commit>` and push to `main` to trigger clean CI redeployment.
 - **Cloudflare Pages Rollback:** Cloudflare Dashboard -> Pages -> *Deployments* -> select previous healthy deployment -> **Rollback to this deployment**.
 - **Oracle Cloud VM Rollback:** `git checkout rollback-last-known-good && docker compose -f deploy/oracle-cloud/docker-compose.yml up -d --build`.
 - **Hugging Face Spaces Rollback:** Re-run `.github/workflows/ci-deploy.yml` from a reverted commit or restore the previous Space commit.
