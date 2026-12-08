@@ -223,14 +223,19 @@ export default function DetectionResultCard({
       </div>
 
       {/* Limitations */}
-      <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-400/35 mb-6">
-        <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-200 mb-1 flex items-center gap-1.5">
-          <AlertTriangle className="h-3.5 w-3.5" /> Model &amp; Window Limitations
+      <div className="p-4 rounded-xl bg-amber-500/15 border border-amber-400/35 mb-6 space-y-1.5">
+        <h3 className="text-xs font-semibold uppercase tracking-wider text-amber-200 flex items-center gap-1.5">
+          <AlertTriangle className="h-3.5 w-3.5" /> Beta Model &amp; Window Limitations
         </h3>
         <p className="text-xs text-white/85 leading-relaxed">
           {analysis.limitations ||
             'AASIST evaluates up to 64,600 samples (~4.04s at 16 kHz) and was trained on ASVspoof2019 LA; outputs are uncalibrated predictions, not definitive forensic proof.'}
         </p>
+        {analysis.analysis_mode === 'full_recording' && (
+          <p className="text-xs text-amber-200/90 leading-relaxed">
+            Beta Note: Multi-window full-recording scans can occasionally flag longer genuine speech as synthetic prior to domain fine-tuning. Compare against Quick Scan (~4.04s) when evaluating long clips.
+          </p>
+        )}
       </div>
 
       <AnalysisResultActionsBar

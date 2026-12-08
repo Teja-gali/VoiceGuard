@@ -169,12 +169,12 @@ export default function AboutPage() {
           <div className="glass-card p-6 sm:p-7">
             <h3 className="font-bold text-white mb-4 flex items-center gap-2">
               <Sparkles className="h-5 w-5 text-brand-300" />
-              Known Constraints
+              Known Beta Constraints
             </h3>
             <ul className="space-y-2.5 text-white/80 text-sm">
-              <li>• AASIST analyzes the first ~4.04s window</li>
-              <li>• CPU-only local backend inference</li>
-              <li>• Raw audio never saved to database</li>
+              <li>• Quick Scan baseline is ~4.04s (ASVspoof2019 LA); multi-window Full Scan can over-flag long genuine speech prior to fine-tuning</li>
+              <li>• Serverless CPU inference on Vercel (10–20s cold start; 4.5 MB max payload/request)</li>
+              <li>• Raw audio is never saved to the database</li>
             </ul>
           </div>
         </section>

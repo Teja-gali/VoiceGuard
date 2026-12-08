@@ -18,7 +18,9 @@ import { useTheme } from '../context/ThemeContext';
 import { useAutoSaveWorkspace } from '../hooks/useAutoSaveWorkspace';
 import {
   analyzeAudioWithAasist,
+  getUploadLimitInfo,
   validateAudioFile,
+  validateCombinedAudioPayload,
 } from '../services/detectionApi';
 import {
   SPEAKER_MIN_DURATION_SEC,
@@ -408,6 +410,26 @@ export default function QuickAnalysisPage() {
     ) {
       setErrorMsg('A reference voice recording is required for two-audio comparison.');
       return;
+    }
+
+    if (requestedMode === 'speaker_verification' || requestedMode === 'combined') {
+      const combinedErr = validateCombinedAudioPayload(refSlot.file, targetSlot.file, {
+        duration1Ms: refSlot.durationMs,
+        duration2Ms: targetSlot.durationMs,
+        minDurationSec: SPEAKER_MIN_DURATION_SEC,
+      });
+      if (combinedErr) {
+        setErrorMsg(combinedErr);
+        return;
+      }
+    } else {
+      const singleErr = validateAudioFile(targetSlot.file, targetSlot.durationMs, {
+        minDurationSec: 0.1,
+      });
+      if (singleErr) {
+        setErrorMsg(singleErr);
+        return;
+      }
     }
 
     if (abortRef.current) abortRef.current.abort();
@@ -1041,9 +1063,9 @@ export default function QuickAnalysisPage() {
 
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-black/25 border border-white/10 p-3 text-xs">
             <div>
-              <span className="font-semibold text-white">Scan Mode:</span>{' '}
+              <span className="font-semibold text-white">Scan Mode (Beta AI):</span>{' '}
               <span className="text-white/70">
-                Quick Scan covers the first ~4.04s baseline; Full Recording Scan checks sequential windows.
+                Quick Scan scores the validated ~4.04s ASVspoof2019-LA baseline. Full Recording Scan is experimental and may occasionally flag longer genuine speech as synthetic.
               </span>
             </div>
             <div className="inline-flex rounded-lg bg-black/40 border border-white/10 p-1 self-start sm:self-auto flex-shrink-0">
@@ -1073,6 +1095,31 @@ export default function QuickAnalysisPage() {
               </button>
             </div>
           </div>
+
+          {refSlot?.file && targetSlot?.file && (() => {
+            const limitInfo = getUploadLimitInfo();
+            const combinedBytes = (refSlot.size || 0) + (targetSlot.size || 0);
+            const exceedsCombined = combinedBytes > limitInfo.maxCombinedBytes;
+            return (
+              <div
+                className={`rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                  exceedsCombined
+                    ? 'bg-red-500/15 border-red-400/40 text-red-100'
+                    : 'bg-black/20 border-white/10 text-white/75'
+                }`}
+              >
+                <span>
+                  Combined two-audio upload: <strong>{formatFileSize(combinedBytes)}</strong> /{' '}
+                  {limitInfo.limitLabel} request limit
+                </span>
+                {exceedsCombined && (
+                  <span className="font-medium">
+                    Exceeds {limitInfo.limitLabel} Vercel limit — compress or trim clips before combined analysis.
+                  </span>
+                )}
+              </div>
+            );
+          })()}
 
           {!refSlot?.file ? (
             <button

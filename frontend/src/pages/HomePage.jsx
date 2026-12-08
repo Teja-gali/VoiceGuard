@@ -65,6 +65,15 @@ export default function HomePage() {
   useEffect(() => {
     let active = true;
     const controller = new AbortController();
+    const wakeTimer = window.setTimeout(() => {
+      if (active) {
+        setEngineStatus((prev) =>
+          prev.label === 'Checking Engine...'
+            ? { ...prev, label: 'Waking AI Engine (~15s)...' }
+            : prev
+        );
+      }
+    }, 2500);
 
     async function probeEngine() {
       try {
@@ -109,6 +118,7 @@ export default function HomePage() {
     probeEngine();
     return () => {
       active = false;
+      window.clearTimeout(wakeTimer);
       controller.abort();
     };
   }, []);
@@ -514,9 +524,10 @@ export default function HomePage() {
                     accessible interface.
                   </p>
                   <p className="text-white/75 text-sm sm:text-base leading-relaxed">
-                    Results separate raw uncalibrated model logits and rule-based assessments from
-                    client-side acoustic measurements while protecting privacy by never auto-saving
-                    guest audio or storing biometric embeddings.
+                    Beta Research Prototype: results separate raw uncalibrated model logits and
+                    rule-based assessments from client-side acoustic measurements while protecting
+                    privacy by never storing raw audio. Longer full-recording scans and noisy
+                    recordings remain experimental prior to future domain fine-tuning.
                   </p>
                 </div>
                 <div className="w-full lg:flex-1 max-w-md">

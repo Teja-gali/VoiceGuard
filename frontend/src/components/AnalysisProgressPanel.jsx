@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { CheckCircle2, Loader2, XCircle } from 'lucide-react';
 
 export const ANALYSIS_STAGES = [
@@ -17,6 +18,16 @@ export default function AnalysisProgressPanel({
   statusText = '',
   onCancel = null,
 }) {
+  const [elapsedSec, setElapsedSec] = useState(0);
+
+  useEffect(() => {
+    setElapsedSec(0);
+    const id = window.setInterval(() => {
+      setElapsedSec((prev) => prev + 1);
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, []);
+
   const activeIdx = Math.max(
     0,
     ANALYSIS_STAGES.findIndex((s) => s.id === activeStage)
@@ -31,11 +42,18 @@ export default function AnalysisProgressPanel({
         <div className="flex items-center gap-2.5">
           <Loader2 className="h-5 w-5 text-brand-400 animate-spin" />
           <div>
-            <div className="text-sm font-bold text-white">
-              {statusText || ANALYSIS_STAGES[activeIdx]?.label || 'Processing...'}
+            <div className="text-sm font-bold text-white flex flex-wrap items-center gap-2">
+              <span>{statusText || ANALYSIS_STAGES[activeIdx]?.label || 'Processing...'}</span>
+              {elapsedSec >= 2 && (
+                <span className="text-[11px] font-mono px-2 py-0.5 rounded-full bg-white/10 text-white/80">
+                  {elapsedSec}s elapsed
+                </span>
+              )}
             </div>
             <div className="text-xs text-white/65">
-              CPU neural pipeline running on the server (indeterminate progress — no simulated percentage).
+              {elapsedSec >= 4
+                ? 'Waking serverless CPU engine & running AASIST / ECAPA-TDNN — initial cold-start requests typically take 10–20s (indeterminate progress).'
+                : 'CPU neural pipeline running on the server (indeterminate progress — no simulated percentage).'}
             </div>
           </div>
         </div>

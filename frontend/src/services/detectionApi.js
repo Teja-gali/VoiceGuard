@@ -8,18 +8,52 @@
 
 import { supabase } from '../lib/supabaseClient';
 
-export const MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // Matches backend MAX_AUDIO_UPLOAD_BYTES (15 MiB)
+export const PRODUCTION_DEFAULT_API_URL = 'https://voice-guard-jade.vercel.app';
+export const BACKEND_MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // Dedicated FastAPI limit (15 MiB)
+export const VERCEL_MAX_REQUEST_BYTES = 4_500_000; // Vercel Serverless Function hard body limit (4.5 MB)
+export const VERCEL_SAFE_PAYLOAD_BYTES = 4_350_000; // Safe audio budget leaving multipart overhead under 4.5 MB
+export const MAX_UPLOAD_BYTES = BACKEND_MAX_UPLOAD_BYTES;
 export const MIN_DURATION_SEC = 0.1;
 export const MAX_DURATION_SEC = 120;
-const REQUEST_TIMEOUT_MS = 75000;
+const REQUEST_TIMEOUT_MS = 85000;
 
 export const SUPPORTED_AUDIO_EXTENSIONS = ['wav', 'webm', 'mp3', 'ogg', 'oga', 'opus', 'm4a', 'aac', 'flac'];
 export const SUPPORTED_AUDIO_ACCEPT =
   '.wav,.webm,.mp3,.ogg,.oga,.opus,.m4a,.aac,.flac,audio/wav,audio/x-wav,audio/webm,audio/mpeg,audio/mp3,audio/ogg,audio/mp4,audio/aac,audio/flac';
 
+export function isHostedProductionOrigin() {
+  if (typeof window !== 'undefined' && window.location?.hostname) {
+    const host = window.location.hostname.toLowerCase();
+    return host !== 'localhost' && host !== '127.0.0.1' && host !== '[::1]';
+  }
+  return Boolean(import.meta.env.PROD);
+}
+
 export function getApiBaseUrl() {
-  const raw = import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8000';
-  return String(raw).replace(/\/+$/, '');
+  const raw = (import.meta.env.VITE_API_BASE_URL || '').trim();
+  if (raw) {
+    return raw.replace(/\/+$/, '');
+  }
+  return isHostedProductionOrigin() ? PRODUCTION_DEFAULT_API_URL : 'http://127.0.0.1:8000';
+}
+
+export function isVercelBackendTarget() {
+  return getApiBaseUrl().toLowerCase().includes('.vercel.app');
+}
+
+export function getUploadLimitInfo() {
+  const isVercel = isVercelBackendTarget();
+  const maxPayloadBytes = isVercel ? VERCEL_SAFE_PAYLOAD_BYTES : BACKEND_MAX_UPLOAD_BYTES;
+  return {
+    isVercel,
+    maxSingleBytes: maxPayloadBytes,
+    maxCombinedBytes: maxPayloadBytes,
+    limitLabel: isVercel ? '4.5 MB' : '15 MB',
+  };
+}
+
+function _formatMb(bytes) {
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
 export class DetectionApiError extends Error {
@@ -75,8 +109,11 @@ export function validateAudioFile(file, durationMs = null, { minDurationSec = MI
   if (file.size <= 0) {
     return 'The selected audio file is empty (0 bytes).';
   }
-  if (file.size > MAX_UPLOAD_BYTES) {
-    return 'File is larger than 15 MB. Please select an audio file up to 15 MB.';
+  const { isVercel, maxSingleBytes, limitLabel } = getUploadLimitInfo();
+  if (file.size > maxSingleBytes) {
+    return isVercel
+      ? `File (${_formatMb(file.size)}) exceeds the ${limitLabel} Vercel request limit. Trim the recording or convert WAV to compressed MP3, WebM, OGG, or M4A.`
+      : `File is larger than ${limitLabel}. Please select an audio file up to ${limitLabel}.`;
   }
   if (file.name && !isSupportedAudioFile(file)) {
     return 'Unsupported audio format. Please upload WAV, WebM/Opus, MP3, OGG, M4A, or FLAC.';
@@ -89,6 +126,31 @@ export function validateAudioFile(file, durationMs = null, { minDurationSec = MI
     if (durationSec > MAX_DURATION_SEC) {
       return `Audio is longer than ${MAX_DURATION_SEC} seconds (${durationSec.toFixed(1)}s). Maximum allowed duration is ${MAX_DURATION_SEC}s.`;
     }
+  }
+  return null;
+}
+
+/**
+ * Validate two-audio uploads (speaker verification & combined analysis) including
+ * combined multipart request size against Vercel's 4.5 MB serverless limit.
+ */
+export function validateCombinedAudioPayload(
+  file1,
+  file2,
+  { duration1Ms = null, duration2Ms = null, minDurationSec = 0.5 } = {}
+) {
+  const err1 = validateAudioFile(file1, duration1Ms, { minDurationSec });
+  if (err1) return `Audio 1 (Reference): ${err1}`;
+
+  const err2 = validateAudioFile(file2, duration2Ms, { minDurationSec });
+  if (err2) return `Audio 2 (Comparison): ${err2}`;
+
+  const { isVercel, maxCombinedBytes, limitLabel } = getUploadLimitInfo();
+  const totalBytes = (file1?.size || 0) + (file2?.size || 0);
+  if (totalBytes > maxCombinedBytes) {
+    return isVercel
+      ? `Combined upload size (${_formatMb(totalBytes)} across both recordings) exceeds Vercel's ${limitLabel} total request limit. Use compressed MP3/WebM/OGG files or shorter clips so both recordings together stay under ${limitLabel}.`
+      : `Combined upload size (${_formatMb(totalBytes)}) exceeds the ${limitLabel} limit.`;
   }
   return null;
 }
@@ -106,7 +168,10 @@ function mapHttpErrorMessage(status, detail) {
     return cleanDetail || 'Invalid or unsupported audio file. Please check the audio format and duration (0.1s–120s).';
   }
   if (status === 413) {
-    return 'Uploaded file exceeds the 15 MB maximum limit. Please use a smaller audio file.';
+    const { isVercel, limitLabel } = getUploadLimitInfo();
+    return isVercel
+      ? `Uploaded request exceeds Vercel's ${limitLabel} payload limit. For two-audio comparisons, both files combined must stay under ${limitLabel} (use shorter clips or compressed MP3/WebM/OGG).`
+      : 'Uploaded file exceeds the 15 MB maximum limit. Please use a smaller audio file.';
   }
   if (status === 422) {
     return cleanDetail || 'Malformed request parameters or missing audio file.';
@@ -236,7 +301,7 @@ export async function postMultipartAudio(
     }
     if (err?.name === 'AbortError') {
       throw new DetectionApiError(
-        'Analysis request timed out or was cancelled. CPU inference may take longer on large files.',
+        'Analysis request timed out or was cancelled. First serverless cold-start requests can take 10–20s before CPU inference completes.',
         { code: 'TIMEOUT' }
       );
     }

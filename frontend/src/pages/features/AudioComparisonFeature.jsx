@@ -24,7 +24,11 @@ import {
   computeSpectrogram,
   compareAudioTracks,
 } from '../../utils/audioAnalysis';
-import { validateAudioFile } from '../../services/detectionApi';
+import {
+  getUploadLimitInfo,
+  validateAudioFile,
+  validateCombinedAudioPayload,
+} from '../../services/detectionApi';
 import { SPEAKER_MIN_DURATION_SEC, verifySpeakersWithEcapa } from '../../services/speakerApi';
 import { analyzeCombinedVoices } from '../../services/combinedApi';
 import {
@@ -195,14 +199,13 @@ export default function AudioComparisonFeature() {
       setErrorMsg('Please load both Audio 1 (Reference) and Audio 2 (Comparison) first.');
       return;
     }
-    const check1 = validateAudioFile(trackA.file, trackA.durationMs, {
+    const combinedCheck = validateCombinedAudioPayload(trackA.file, trackB.file, {
+      duration1Ms: trackA.durationMs,
+      duration2Ms: trackB.durationMs,
       minDurationSec: SPEAKER_MIN_DURATION_SEC,
     });
-    const check2 = validateAudioFile(trackB.file, trackB.durationMs, {
-      minDurationSec: SPEAKER_MIN_DURATION_SEC,
-    });
-    if (check1 || check2) {
-      setErrorMsg(check1 || check2);
+    if (combinedCheck) {
+      setErrorMsg(combinedCheck);
       return;
     }
 
@@ -693,6 +696,31 @@ export default function AudioComparisonFeature() {
                 </button>
               </div>
             </div>
+
+            {(() => {
+              const limitInfo = getUploadLimitInfo();
+              const combinedBytes = (trackA.size || 0) + (trackB.size || 0);
+              const exceedsCombined = combinedBytes > limitInfo.maxCombinedBytes;
+              return (
+                <div
+                  className={`rounded-xl border px-3 py-2 text-xs flex flex-wrap items-center justify-between gap-2 ${
+                    exceedsCombined
+                      ? 'bg-red-500/15 border-red-400/40 text-red-100'
+                      : 'bg-black/25 border-white/10 text-white/75'
+                  }`}
+                >
+                  <span>
+                    Combined upload size: <strong>{formatFileSize(combinedBytes)}</strong> /{' '}
+                    {limitInfo.limitLabel} request limit · Beta Full Scan may flag long genuine speech as spoof.
+                  </span>
+                  {exceedsCombined && (
+                    <span className="font-medium">
+                      Trim clips or use MP3/WebM/OGG so Audio 1 + Audio 2 stay under {limitInfo.limitLabel}.
+                    </span>
+                  )}
+                </div>
+              );
+            })()}
 
             {runningNeural && (
               <AnalysisProgressPanel

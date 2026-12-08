@@ -2,7 +2,7 @@ import {
   DetectionApiError,
   SUPPORTED_AUDIO_ACCEPT,
   postMultipartAudio,
-  validateAudioFile,
+  validateCombinedAudioPayload,
 } from './detectionApi';
 import { SPEAKER_MIN_DURATION_SEC } from './speakerApi';
 
@@ -35,16 +35,13 @@ export async function analyzeCombinedVoices(
     );
   }
 
-  const err1 = validateAudioFile(file1, duration1Ms, { minDurationSec: SPEAKER_MIN_DURATION_SEC });
-  if (err1) {
-    throw new DetectionApiError(`Reference audio: ${err1}`, {
-      status: 400,
-      code: 'CLIENT_VALIDATION',
-    });
-  }
-  const err2 = validateAudioFile(file2, duration2Ms, { minDurationSec: SPEAKER_MIN_DURATION_SEC });
-  if (err2) {
-    throw new DetectionApiError(`Suspected audio: ${err2}`, {
+  const combinedErr = validateCombinedAudioPayload(file1, file2, {
+    duration1Ms,
+    duration2Ms,
+    minDurationSec: SPEAKER_MIN_DURATION_SEC,
+  });
+  if (combinedErr) {
+    throw new DetectionApiError(combinedErr, {
       status: 400,
       code: 'CLIENT_VALIDATION',
     });

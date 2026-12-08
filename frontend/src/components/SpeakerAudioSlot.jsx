@@ -15,7 +15,7 @@ import {
 import { WaveformVisualizer } from './AudioVisualizer';
 import MicrophoneRecorderModal from './MicrophoneRecorderModal';
 import { useAudio, useAudioAnalyzer } from '../hooks/useAudio';
-import { SUPPORTED_AUDIO_ACCEPT } from '../services/detectionApi';
+import { SUPPORTED_AUDIO_ACCEPT, getUploadLimitInfo } from '../services/detectionApi';
 import { formatDuration, formatFileSize } from '../utils';
 
 /**
@@ -191,6 +191,7 @@ export default function SpeakerAudioSlot({
       : 0;
   const currentSec = Math.min(totalSec || 0, Math.max(0, audio.currentTime || 0));
   const formatBadge = slotState?.file ? resolveFileFormat(slotState.file) : null;
+  const uploadLimit = getUploadLimitInfo();
 
   return (
     <>
@@ -241,7 +242,7 @@ export default function SpeakerAudioSlot({
           <Upload className="h-7 w-7 text-brand-400 mx-auto mb-2" />
           <p className="text-white font-medium text-sm mb-1">{uploadPrompt}</p>
           <p className="text-white/55 text-xs">
-            WAV, WebM, MP3, OGG, M4A, FLAC &middot; Max 15MB (0.5s&ndash;120s)
+            WAV, WebM, MP3, OGG, M4A, FLAC &middot; Max {uploadLimit.limitLabel}/request (0.5s&ndash;120s)
           </p>
           <input
             id={inputId}
