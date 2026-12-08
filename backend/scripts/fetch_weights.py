@@ -1,13 +1,12 @@
-"""Download and SHA-256 verify pretrained AASIST & ECAPA-TDNN weights without bloating Git."""
+"""Download and SHA-256 verify pretrained AASIST & ECAPA-TDNN weights using stdlib HTTP."""
 
 from __future__ import annotations
 
 import hashlib
 import os
 import sys
+import urllib.request
 from pathlib import Path
-
-import httpx
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 
@@ -48,27 +47,42 @@ def sha256_file(path: Path) -> str:
     return hasher.hexdigest().lower()
 
 
-def ensure_weight(spec: dict[str, str], client: httpx.Client) -> None:
-    target = BACKEND_ROOT / spec["rel_path"]
+def _make_readable(path: Path) -> None:
+    if os.name == "posix":
+        os.chmod(path, 0o644)
+
+
+def ensure_weight(spec: dict[str, str], *, base_dir: Path = BACKEND_ROOT, timeout_sec: float = 180.0) -> Path:
+    target = base_dir / spec["rel_path"]
     expected = spec["sha256"].lower()
     target.parent.mkdir(parents=True, exist_ok=True)
+    if os.name == "posix":
+        os.chmod(target.parent, 0o755)
 
     if target.is_file():
         actual = sha256_file(target)
         if actual == expected:
+            _make_readable(target)
             print(f"[OK] {spec['rel_path']} verified ({actual[:12]}...)")
-            return
+            return target
         print(f"[WARN] Checksum mismatch on existing {spec['rel_path']}; re-downloading...")
 
     tmp_path = target.with_suffix(target.suffix + ".part")
     hasher = hashlib.sha256()
-    with client.stream("GET", spec["url"]) as resp:
-        resp.raise_for_status()
+    req = urllib.request.Request(
+        spec["url"],
+        headers={"User-Agent": "VoiceGuard-ModelFetcher/1.0"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout_sec) as resp:
+        if getattr(resp, "status", 200) >= 400:
+            raise RuntimeError(f"HTTP {resp.status} downloading {spec['url']}")
         with tmp_path.open("wb") as out:
-            for chunk in resp.iter_bytes(chunk_size=1024 * 512):
-                if chunk:
-                    out.write(chunk)
-                    hasher.update(chunk)
+            while True:
+                chunk = resp.read(1024 * 512)
+                if not chunk:
+                    break
+                out.write(chunk)
+                hasher.update(chunk)
 
     actual = hasher.hexdigest().lower()
     if actual != expected:
@@ -78,14 +92,23 @@ def ensure_weight(spec: dict[str, str], client: httpx.Client) -> None:
         )
 
     os.replace(tmp_path, target)
+    _make_readable(target)
     size_mb = target.stat().st_size / (1024 * 1024)
     print(f"[DOWNLOADED] {spec['rel_path']} ({size_mb:.2f} MB, {actual[:12]}...)")
+    return target
+
+
+def ensure_all_weights(base_dir: Path | None = None, *, timeout_sec: float = 180.0) -> dict[str, Path]:
+    """Download and SHA-256 verify all AASIST and ECAPA-TDNN weights into base_dir."""
+    root = (base_dir or BACKEND_ROOT).resolve()
+    resolved: dict[str, Path] = {}
+    for spec in WEIGHT_SPECS:
+        resolved[spec["rel_path"]] = ensure_weight(spec, base_dir=root, timeout_sec=timeout_sec)
+    return resolved
 
 
 def main() -> int:
-    with httpx.Client(follow_redirects=True, timeout=180.0) as client:
-        for spec in WEIGHT_SPECS:
-            ensure_weight(spec, client)
+    ensure_all_weights(BACKEND_ROOT)
     return 0
 
 

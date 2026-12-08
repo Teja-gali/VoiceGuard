@@ -1,5 +1,7 @@
 """Health check routes (app availability + PostgreSQL connectivity)."""
 
+import platform
+
 from fastapi import APIRouter, Request, status
 from fastapi.responses import JSONResponse
 
@@ -15,6 +17,10 @@ router = APIRouter(
 @router.get("/health", summary="Health check", description="Returns service health status.")
 async def health_check(request: Request) -> dict:
     """Service health check returning AI readiness and non-blocking DB status."""
+    from app.main import ensure_serverless_models_loaded
+
+    ensure_serverless_models_loaded(request.app)
+
     db_manager = getattr(request.app.state, "db_manager", None)
     db_status = {"configured": False, "status": "unconfigured"}
     if db_manager is not None:
@@ -30,17 +36,27 @@ async def health_check(request: Request) -> dict:
     ecapa_ready = bool(getattr(speaker_service, "is_loaded", False))
     device = str(getattr(deepfake_service, "device", None) or "cpu").upper()
 
+    aasist_err = None if aasist_ready else getattr(deepfake_service, "load_error", None)
+    ecapa_err = None if ecapa_ready else getattr(speaker_service, "load_error", None)
+
+    models_payload: dict = {
+        "aasist_loaded": aasist_ready,
+        "ecapa_loaded": ecapa_ready,
+        "device": device,
+        "ready": aasist_ready and ecapa_ready,
+        "python_version": platform.python_version(),
+    }
+    if aasist_err:
+        models_payload["aasist_error"] = str(aasist_err)[:240]
+    if ecapa_err:
+        models_payload["ecapa_error"] = str(ecapa_err)[:240]
+
     return {
         "status": "ok",
         "service": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "database": db_status,
-        "models": {
-            "aasist_loaded": aasist_ready,
-            "ecapa_loaded": ecapa_ready,
-            "device": device,
-            "ready": aasist_ready and ecapa_ready,
-        },
+        "models": models_payload,
     }
 
 

@@ -6,13 +6,24 @@ FastAPI application entry point.
 from contextlib import asynccontextmanager
 import asyncio
 import logging
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import threading
+
+# Configure writable cache directories before importing torch/speechbrain on read-only serverless hosts.
+_TMP_CACHE_ROOT = Path(tempfile.gettempdir())
+os.environ.setdefault("HF_HOME", str(_TMP_CACHE_ROOT / "voiceguard_hf_cache"))
+os.environ.setdefault("TORCH_HOME", str(_TMP_CACHE_ROOT / "voiceguard_torch_cache"))
+os.environ.setdefault("MPLCONFIGDIR", str(_TMP_CACHE_ROOT / "voiceguard_mpl_cache"))
 
 from fastapi import FastAPI
 from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.auth import SupabaseJWTVerifier
-from app.config import settings
+from app.config import BACKEND_ROOT, settings
 from app.database.connection import DatabaseError, DatabaseManager
 from app.models.aasist import ModelLoadError
 from app.models.ecapa import EcapaLoadError
@@ -28,13 +39,98 @@ from app.services.deepfake_service import DeepfakeService
 from app.services.speaker_service import SpeakerService
 
 logger = logging.getLogger(__name__)
+_MODEL_INIT_LOCK = threading.Lock()
+
+
+def _prepare_runtime_weight_fallback() -> Path:
+    """Download SHA-256 verified model weights into a writable runtime directory if missing."""
+    from scripts.fetch_weights import ensure_all_weights
+
+    # Prefer project directory if writable; otherwise use /tmp on read-only serverless hosts (/var/task).
+    target_root = BACKEND_ROOT if os.access(BACKEND_ROOT, os.W_OK) else (_TMP_CACHE_ROOT / "voiceguard_models")
+    ecapa_src = BACKEND_ROOT / "app" / "models" / "ecapa"
+    ecapa_dst = target_root / "app" / "models" / "ecapa"
+    ecapa_dst.mkdir(parents=True, exist_ok=True)
+    for cfg_name in ("hyperparams.yaml", "config.json"):
+        src_cfg = ecapa_src / cfg_name
+        dst_cfg = ecapa_dst / cfg_name
+        if src_cfg.is_file() and not dst_cfg.is_file():
+            shutil.copy2(src_cfg, dst_cfg)
+    ensure_all_weights(target_root)
+    return target_root
+
+
+def initialize_ai_models(
+    deepfake_service: DeepfakeService,
+    speaker_service: SpeakerService,
+) -> None:
+    """Thread-safe model initialization supporting bundled weights and serverless cold-start fallback."""
+    with _MODEL_INIT_LOCK:
+        fallback_root: Path | None = None
+
+        if not deepfake_service.is_loaded:
+            try:
+                deepfake_service.load()
+                logger.info("AASIST model loaded on device=%s", deepfake_service.device)
+            except ModelLoadError as exc:
+                logger.error("Failed to load AASIST model at startup: %s", exc)
+                if settings.should_auto_fetch_weights():
+                    try:
+                        fallback_root = _prepare_runtime_weight_fallback()
+                        deepfake_service.checkpoint_path = str(
+                            fallback_root / "app" / "models" / "aasist" / "AASIST.pth"
+                        )
+                        deepfake_service.load()
+                        logger.info("AASIST model loaded via fallback weights on device=%s", deepfake_service.device)
+                    except Exception as fb_exc:
+                        logger.error("AASIST fallback initialization failed: %s", fb_exc)
+
+        if not speaker_service.is_loaded:
+            try:
+                speaker_service.load()
+                logger.info("ECAPA-TDNN model loaded on device=%s", speaker_service.device)
+            except EcapaLoadError as exc:
+                logger.error("Failed to load ECAPA-TDNN model at startup: %s", exc)
+                if settings.should_auto_fetch_weights():
+                    try:
+                        if fallback_root is None:
+                            fallback_root = _prepare_runtime_weight_fallback()
+                        speaker_service.model_dir = str(fallback_root / "app" / "models" / "ecapa")
+                        speaker_service.load()
+                        logger.info(
+                            "ECAPA-TDNN model loaded via fallback weights on device=%s",
+                            speaker_service.device,
+                        )
+                    except Exception as fb_exc:
+                        logger.error("ECAPA-TDNN fallback initialization failed: %s", fb_exc)
+
+
+def ensure_serverless_models_loaded(app: FastAPI) -> None:
+    """Initialize models once lazily if a serverless host bypassed ASGI lifespan startup."""
+    if getattr(app.state, "models_init_attempted", False):
+        return
+    if not settings.should_auto_fetch_weights():
+        return
+    with _MODEL_INIT_LOCK:
+        if getattr(app.state, "models_init_attempted", False):
+            return
+        if not hasattr(app.state, "deepfake_service"):
+            app.state.deepfake_service = DeepfakeService()
+        if not hasattr(app.state, "speaker_service"):
+            app.state.speaker_service = SpeakerService()
+        if not hasattr(app.state, "combined_service"):
+            app.state.combined_service = CombinedService(
+                app.state.deepfake_service, app.state.speaker_service
+            )
+        initialize_ai_models(app.state.deepfake_service, app.state.speaker_service)
+        app.state.models_init_attempted = True
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize ML model singletons and PostgreSQL pool on startup; clean up on shutdown."""
-    deepfake_service = DeepfakeService()
-    speaker_service = SpeakerService()
+    deepfake_service = getattr(app.state, "deepfake_service", None) or DeepfakeService()
+    speaker_service = getattr(app.state, "speaker_service", None) or SpeakerService()
     db_manager = DatabaseManager()
     jwt_verifier = SupabaseJWTVerifier()
 
@@ -45,19 +141,8 @@ async def lifespan(app: FastAPI):
     app.state.jwt_verifier = jwt_verifier
     app.state.inference_semaphore = asyncio.Semaphore(max(1, int(settings.INFERENCE_MAX_CONCURRENCY)))
 
-    try:
-        deepfake_service.load()
-        logger.info("AASIST model loaded on device=%s", deepfake_service.device)
-    except ModelLoadError as exc:
-        # Keep app metadata/health reachable while /api/detection/analyze reports 503.
-        logger.error("Failed to load AASIST model at startup: %s", exc)
-
-    try:
-        speaker_service.load()
-        logger.info("ECAPA-TDNN model loaded on device=%s", speaker_service.device)
-    except EcapaLoadError as exc:
-        # Keep app metadata/health reachable while /api/speaker/verify reports 503.
-        logger.error("Failed to load ECAPA-TDNN model at startup: %s", exc)
+    initialize_ai_models(deepfake_service, speaker_service)
+    app.state.models_init_attempted = True
 
     db_status = await run_in_threadpool(db_manager.startup_check)
     if settings.DB_REQUIRED and db_status["status"] != "ok":

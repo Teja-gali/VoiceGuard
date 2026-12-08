@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import os
+import tempfile
 from pathlib import Path
 
 from speechbrain.inference.speaker import SpeakerRecognition
@@ -48,9 +50,14 @@ def load_ecapa_model(
         raise EcapaLoadError(str(exc)) from exc
 
     try:
+        # Keep cache directories writable on read-only serverless filesystems (/var/task).
+        tmp_root = Path(tempfile.gettempdir())
+        os.environ.setdefault("HF_HOME", str(tmp_root / "voiceguard_hf_cache"))
+        os.environ.setdefault("TORCH_HOME", str(tmp_root / "voiceguard_torch_cache"))
+        # savedir=None with LocalStrategy.NO_LINK performs zero writes into resolved_dir.
         model = SpeakerRecognition.from_hparams(
             source=str(resolved_dir),
-            savedir=str(resolved_dir),
+            savedir=None,
             overrides={"pretrained_path": str(resolved_dir)},
             run_opts={"device": device},
             local_strategy=LocalStrategy.NO_LINK,

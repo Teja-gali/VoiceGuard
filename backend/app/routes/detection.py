@@ -22,6 +22,9 @@ router = APIRouter(
 
 
 def _get_deepfake_service(request: Request) -> DeepfakeService:
+    from app.main import ensure_serverless_models_loaded
+
+    ensure_serverless_models_loaded(request.app)
     service: DeepfakeService | None = getattr(request.app.state, "deepfake_service", None)
     if service is None or not service.is_loaded:
         detail = getattr(service, "load_error", None) or "AASIST deepfake detection model is unavailable."

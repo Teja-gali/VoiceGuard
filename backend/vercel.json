@@ -1,0 +1,11 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "python3 scripts/fetch_weights.py",
+  "functions": {
+    "app/main.py": {
+      "maxDuration": 60,
+      "includeFiles": "app/models/**",
+      "excludeFiles": "{tests/**,.venv/**,.eval_cache/**,storage/**,migrations/**}"
+    }
+  }
+}

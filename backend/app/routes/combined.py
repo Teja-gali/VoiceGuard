@@ -26,6 +26,9 @@ router = APIRouter(
 
 
 def _get_combined_service(request: Request) -> CombinedService:
+    from app.main import ensure_serverless_models_loaded
+
+    ensure_serverless_models_loaded(request.app)
     service: CombinedService | None = getattr(request.app.state, "combined_service", None)
     if service is None:
         raise HTTPException(

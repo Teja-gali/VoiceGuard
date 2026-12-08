@@ -5,6 +5,7 @@ Everything that must be configured differently per environment (DB, secrets,
 model paths) lives here so nothing secret or environment-specific is hard-coded.
 """
 
+import os
 from pathlib import Path
 from typing import Literal
 from urllib.parse import parse_qsl, quote, unquote, urlencode, urlparse, urlunparse
@@ -121,6 +122,7 @@ class Settings(BaseSettings):
     ECAPA_SIMILARITY_THRESHOLD: float = 0.25
     ECAPA_MIN_DURATION_SEC: float = 0.5
     ECAPA_MIN_RMS_ENERGY: float = 1e-4
+    AUTO_FETCH_MISSING_WEIGHTS: bool = False
 
     # --- Phase 12 Accuracy, Multi-Window & CPU Resource Protection ---
     ANALYSIS_PIPELINE_VERSION: str = "phase12-v1"
@@ -169,6 +171,10 @@ class Settings(BaseSettings):
             if clean and clean not in origins:
                 origins.append(clean)
         return origins
+
+    def should_auto_fetch_weights(self) -> bool:
+        """Allow cold-start /tmp fallback weight download on serverless runtimes when missing."""
+        return bool(self.AUTO_FETCH_MISSING_WEIGHTS or os.environ.get("VERCEL") == "1")
 
 
 settings = Settings()

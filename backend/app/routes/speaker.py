@@ -20,6 +20,9 @@ router = APIRouter(
 
 
 def _get_speaker_service(request: Request) -> SpeakerService:
+    from app.main import ensure_serverless_models_loaded
+
+    ensure_serverless_models_loaded(request.app)
     service: SpeakerService | None = getattr(request.app.state, "speaker_service", None)
     if service is None or not service.is_loaded:
         detail = getattr(service, "load_error", None) or "ECAPA-TDNN speaker verification model is unavailable."
