@@ -40,3 +40,23 @@ Thumbs.db
 *.log
 .idea/
 .vscode/
+
+# Phase 15 Datasets, Audio Cache & Training Artifacts (never commit datasets or large artifacts)
+ml/data/
+ml/cache/
+ml/checkpoints/
+ml/outputs/
+ml/pilot_cache/
+ml/runs/
+ml/evaluation_reports/*.json
+*.wav
+*.flac
+*.mp3
+*.ogg
+*.webm
+*.m4a
+*.parquet
+*.arrow
+*.tar
+*.tar.gz
+*.zip
