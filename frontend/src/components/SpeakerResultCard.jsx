@@ -67,6 +67,7 @@ export default function SpeakerResultCard({
   reportSavedNotice = '',
   accessToken = null,
   isAuthenticated = false,
+  onRequireAuth = null,
   onReset,
   title = 'Speaker comparison',
 }) {
@@ -263,6 +264,7 @@ export default function SpeakerResultCard({
         onRetrySave={onRetrySave}
         reportSavedNotice={reportSavedNotice}
         isAuthenticated={isAuthenticated}
+        onRequireAuth={onRequireAuth}
         accessToken={accessToken}
         feedbackType="speaker"
         modelVersion={model.version || model.name}

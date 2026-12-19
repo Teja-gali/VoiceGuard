@@ -16,6 +16,7 @@ import {
   Info,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
+import { useGuestTrial } from '../../context/GuestTrialContext';
 import { useTheme } from '../../context/ThemeContext';
 import { useAutoSaveWorkspace } from '../../hooks/useAutoSaveWorkspace';
 import {
@@ -46,13 +47,25 @@ import SpeakerResultCard from '../../components/SpeakerResultCard';
 import CombinedResultCard from '../../components/CombinedResultCard';
 import ListeningRoomHeader from '../../components/ListeningRoomHeader';
 import ListeningErrorState from '../../components/ListeningErrorState';
+import GuestAuthModal from '../../components/GuestAuthModal';
 import { resolveDisplayUsername } from '../HomePage';
 
 export default function AudioComparisonFeature() {
   const location = useLocation();
   const { user, profile, session, accessToken, isAuthenticated } = useAuth();
+  const {
+    quota: guestQuota,
+    formatLabel: guestTrialLabel,
+    applyQuotaPayload,
+    refreshQuota,
+  } = useGuestTrial();
   const { isAuthenticatedTheme } = useTheme();
   const workspace = useAutoSaveWorkspace(accessToken, isAuthenticated);
+  const [authModalState, setAuthModalState] = useState({ open: false, reason: null });
+
+  const openGuestAuthModal = useCallback((reason = 'exhausted') => {
+    setAuthModalState({ open: true, reason });
+  }, []);
 
   const [trackA, setTrackA] = useState(null);
   const [trackB, setTrackB] = useState(null);
@@ -197,6 +210,10 @@ export default function AudioComparisonFeature() {
   };
 
   const runBackendVerification = async (mode, { isReanalyze = false } = {}) => {
+    if (!isAuthenticated && guestQuota?.exhausted) {
+      openGuestAuthModal('exhausted');
+      return;
+    }
     if (!trackA?.file || !trackB?.file) {
       setErrorMsg('Please load both Audio 1 (Reference) and Audio 2 (Comparison) first.');
       return;
@@ -256,6 +273,14 @@ export default function AudioComparisonFeature() {
       setNeuralResult(res);
       setAnalyzedAt(new Date().toISOString());
 
+      if (!isAuthenticated) {
+        if (res?.guest_quota) {
+          applyQuotaPayload(res.guest_quota);
+        } else {
+          refreshQuota();
+        }
+      }
+
       // Automatic History Saving (Stage 4)
       if (isAuthenticated && res?.receipt_token) {
         setProgressStage('saving');
@@ -281,6 +306,17 @@ export default function AudioComparisonFeature() {
       }
     } catch (err) {
       if (err?.name === 'AbortError' || requestIdRef.current !== reqId) return;
+      if (!isAuthenticated) {
+        if (err?.code === 'GUEST_QUOTA_EXHAUSTED') {
+          refreshQuota();
+          openGuestAuthModal('exhausted');
+        } else if (
+          err?.code === 'GUEST_CONCURRENCY_LIMIT' ||
+          err?.code === 'GUEST_IP_RATE_LIMIT'
+        ) {
+          refreshQuota();
+        }
+      }
       setErrorMsg(err?.message || 'Backend audio comparison failed.');
     } finally {
       if (requestIdRef.current === reqId) setRunningNeural(false);
@@ -424,6 +460,10 @@ export default function AudioComparisonFeature() {
   };
 
   const handleDownloadComparisonPdf = async () => {
+    if (!isAuthenticated) {
+      openGuestAuthModal('pdf');
+      return;
+    }
     const config = buildComparisonReportConfig();
     const { reportId } = await downloadVoiceGuardPdf(config, {
       isAuthenticated,
@@ -493,6 +533,32 @@ export default function AudioComparisonFeature() {
             </Link>
           }
         />
+
+        {!isAuthenticated && (
+          <div
+            data-testid="guest-trial-banner"
+            className="rounded-xl border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] px-4 py-2.5 text-xs sm:text-sm text-[var(--vg-fg)] flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              <span
+                className="h-2 w-2 rounded-full flex-shrink-0"
+                style={{ backgroundColor: 'var(--vg-ink-accent)' }}
+                aria-hidden="true"
+              />
+              <span>{guestTrialLabel || 'Checking free trial...'}</span>
+              <span className="font-normal text-[var(--vg-sub)]">
+                · One comparison counts as 1 analysis
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => openGuestAuthModal(guestQuota?.exhausted ? 'exhausted' : 'save')}
+              className="text-xs font-semibold text-[var(--vg-ink-accent)] underline underline-offset-4"
+            >
+              Sign in to save history &amp; download PDF
+            </button>
+          </div>
+        )}
 
         {errorMsg && !(trackA && trackB) &&
           (isBackendError ? (
@@ -769,7 +835,8 @@ export default function AudioComparisonFeature() {
                     onClick={handleDownloadComparisonPdf}
                     className="btn-secondary py-2 px-4 min-h-[38px] text-xs"
                   >
-                    <Download className="h-4 w-4" /> Download Signal PDF
+                    <Download className="h-4 w-4" />{' '}
+                    {isAuthenticated ? 'Download Signal PDF' : 'Sign in to download PDF'}
                   </button>
                 )}
               </div>
@@ -822,6 +889,7 @@ export default function AudioComparisonFeature() {
             reportSavedNotice={workspace.reportSavedNotice}
             accessToken={accessToken}
             isAuthenticated={isAuthenticated}
+            onRequireAuth={() => openGuestAuthModal('pdf')}
             onReset={resetAll}
           />
         )}
@@ -843,10 +911,31 @@ export default function AudioComparisonFeature() {
             reportSavedNotice={workspace.reportSavedNotice}
             accessToken={accessToken}
             isAuthenticated={isAuthenticated}
+            onRequireAuth={() => openGuestAuthModal('pdf')}
             onReset={resetAll}
           />
         )}
       </div>
+
+      <GuestAuthModal
+        isOpen={authModalState.open}
+        onClose={() => setAuthModalState({ open: false, reason: null })}
+        intendedPath="/audio-comparison"
+        heading={
+          authModalState.reason === 'exhausted'
+            ? "You've used your 2 free guest analyses"
+            : authModalState.reason === 'pdf'
+            ? 'Sign in to download PDF reports'
+            : 'Save your comparisons with a free account'
+        }
+        description={
+          authModalState.reason === 'exhausted'
+            ? 'Create a free account or sign in to continue comparing voices, save your history, and download detailed PDF reports.'
+            : authModalState.reason === 'pdf'
+            ? 'Create a free account or sign in to export A4 PDF reports, save comparison history, and access your dashboard.'
+            : 'Guest comparisons are not saved. Create a free account or sign in to keep history, rename scans, and download PDF reports.'
+        }
+      />
     </div>
   );
 }

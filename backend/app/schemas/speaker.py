@@ -6,7 +6,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.schemas.detection import AudioQualitySchema, QualityWarningSchema
+from app.schemas.detection import AudioQualitySchema, GuestQuotaSchema, QualityWarningSchema
 
 
 class SpeakerModelInfoSchema(BaseModel):
@@ -68,3 +68,4 @@ class SpeakerVerifyResponse(BaseModel):
     audio2_metadata: SpeakerAudioMetadataSchema
     limitations: str
     receipt_token: str | None = None
+    guest_quota: GuestQuotaSchema | None = None

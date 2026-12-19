@@ -441,3 +441,60 @@ class UserActivity(Base):
     __table_args__ = (
         Index("ix_user_activity_user_created_at", "user_id", text("created_at DESC")),
     )
+
+
+class GuestTrial(Base):
+    """Anonymous guest free-trial quota tracker (hashed IDs only, no audio/history)."""
+
+    __tablename__ = "guest_trials"
+
+    guest_id_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    ip_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    completed_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    in_flight_count: Mapped[int] = mapped_column(
+        Integer,
+        nullable=False,
+        default=0,
+        server_default=text("0"),
+    )
+    reserved_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
+    )
+    last_endpoint: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True),
+        nullable=False,
+        server_default=func.now(),
+        onupdate=func.now(),
+    )
+
+    __table_args__ = (
+        CheckConstraint(
+            "completed_count >= 0 AND completed_count <= 2",
+            name="ck_guest_trials_completed_range",
+        ),
+        CheckConstraint(
+            "in_flight_count >= 0",
+            name="ck_guest_trials_in_flight_nonneg",
+        ),
+        CheckConstraint(
+            "last_endpoint IS NULL OR last_endpoint IN ('detection', 'speaker_verification', 'combined')",
+            name="ck_guest_trials_endpoint",
+        ),
+        Index(
+            "ix_guest_trials_ip_hash_updated_at",
+            "ip_hash",
+            text("updated_at DESC"),
+        ),
+    )

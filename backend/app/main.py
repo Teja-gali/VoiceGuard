@@ -29,6 +29,7 @@ from app.models.aasist import ModelLoadError
 from app.models.ecapa import EcapaLoadError
 from app.routes.combined import router as combined_router
 from app.routes.detection import router as detection_router
+from app.routes.guest import router as guest_router
 from app.routes.health import router as health_router
 from app.routes.history import router as history_router
 from app.routes.profiles import router as profiles_router
@@ -179,10 +180,12 @@ def create_app() -> FastAPI:
         allow_credentials=True,
         allow_methods=["*"],
         allow_headers=["*"],
+        expose_headers=["X-VoiceGuard-Guest-Token", "X-Guest-Quota-Remaining"],
     )
 
     # --- Routes ---
     app.include_router(health_router)
+    app.include_router(guest_router)
     app.include_router(detection_router)
     app.include_router(speaker_router)
     app.include_router(combined_router)

@@ -298,6 +298,59 @@
     background-color: var(--vg-subtle-bg);
   }
 
+  /* Redesigned Compare voices CTA — prominent tinted surface, crisp border, glow, dual-waveform icon */
+  .vg-compare-btn {
+    @apply btn font-semibold;
+    text-decoration: none;
+    color: var(--vg-fg);
+    border: 1.5px solid color-mix(in srgb, var(--vg-ink-accent) 62%, var(--vg-line));
+    background: color-mix(in srgb, var(--vg-ink-accent) 11%, var(--vg-bg));
+    box-shadow:
+      0 0 0 1px rgba(var(--vg-wave-rgb), 0.1),
+      0 6px 20px -6px rgba(var(--vg-wave-rgb), 0.3);
+    transition:
+      transform 0.22s ease,
+      border-color 0.22s ease,
+      background-color 0.22s ease,
+      box-shadow 0.22s ease,
+      color 0.22s ease;
+  }
+
+  .vg-compare-btn .vg-compare-icon {
+    color: var(--vg-ink-accent);
+    transition: transform 0.24s ease;
+  }
+
+  .vg-compare-btn:hover:not(:disabled) {
+    text-decoration: none;
+    border-color: var(--vg-ink-accent);
+    background: color-mix(in srgb, var(--vg-ink-accent) 18%, var(--vg-bg));
+    box-shadow:
+      0 0 0 1px rgba(var(--vg-wave-rgb), 0.28),
+      0 10px 26px -6px rgba(var(--vg-wave-rgb), 0.42);
+    transform: translateY(-1px);
+  }
+
+  .vg-compare-btn:hover:not(:disabled) .vg-compare-icon {
+    transform: scale(1.06);
+  }
+
+  .vg-compare-btn:focus-visible {
+    outline: 2px solid var(--vg-ink-accent);
+    outline-offset: 3px;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .vg-compare-btn,
+    .vg-compare-btn .vg-compare-icon {
+      transition: none;
+    }
+    .vg-compare-btn:hover:not(:disabled),
+    .vg-compare-btn:hover:not(:disabled) .vg-compare-icon {
+      transform: none;
+    }
+  }
+
   .btn-ghost {
     @apply btn bg-transparent border border-transparent;
     color: var(--vg-sub);

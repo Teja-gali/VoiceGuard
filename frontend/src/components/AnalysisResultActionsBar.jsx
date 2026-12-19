@@ -6,6 +6,7 @@ import {
   Download,
   Edit2,
   Loader2,
+  Lock,
   RefreshCw,
   RotateCcw,
   X,
@@ -35,6 +36,7 @@ export default function AnalysisResultActionsBar({
   onRetrySave = null,
   reportSavedNotice = '',
   isAuthenticated = false,
+  onRequireAuth = null,
   accessToken = null,
   feedbackType = 'authenticity',
   modelVersion = null,
@@ -192,14 +194,25 @@ export default function AnalysisResultActionsBar({
       {/* Primary Action Buttons */}
       <div className="flex flex-col sm:flex-row flex-wrap gap-3">
         {onDownloadReport && (
-          <button
-            type="button"
-            onClick={onDownloadReport}
-            data-testid="download-report-btn"
-            className="flex-1 btn-primary py-3"
-          >
-            <Download className="h-4 w-4" /> Download Report
-          </button>
+          isAuthenticated ? (
+            <button
+              type="button"
+              onClick={onDownloadReport}
+              data-testid="download-report-btn"
+              className="flex-1 btn-primary py-3"
+            >
+              <Download className="h-4 w-4" /> Download Report
+            </button>
+          ) : (
+            <button
+              type="button"
+              onClick={() => (onRequireAuth ? onRequireAuth() : onDownloadReport())}
+              data-testid="signin-download-report-btn"
+              className="flex-1 btn-primary py-3"
+            >
+              <Lock className="h-4 w-4" /> Sign in to download PDF
+            </button>
+          )
         )}
         {onReanalyze && (
           <button

@@ -192,6 +192,7 @@ class DatabaseManager:
                     tables_present = {
                         "profiles": insp.has_table("profiles", schema="public"),
                         "analysis_history": insp.has_table("analysis_history", schema="public"),
+                        "guest_trials": insp.has_table("guest_trials", schema="public"),
                     }
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
             self.last_error = None

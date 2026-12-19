@@ -100,6 +100,12 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60
 
+    # --- Anonymous Guest Free Trial ---
+    GUEST_TRIAL_MAX_ANALYSES: int = 2
+    GUEST_TRIAL_IP_DAILY_CAP: int = 10
+    GUEST_TRIAL_LOCK_TTL_SEC: int = 150
+    GUEST_TOKEN_SECRET: str = ""
+
     # --- AASIST Deepfake Detection ---
     AASIST_MODEL_NAME: str = "AASIST"
     AASIST_MODEL_VERSION: str = "ASVspoof2019-LA (clovaai/aasist)"

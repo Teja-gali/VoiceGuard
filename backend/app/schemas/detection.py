@@ -92,6 +92,16 @@ class RuleBasedRiskSchema(BaseModel):
     basis: str
 
 
+class GuestQuotaSchema(BaseModel):
+    """Authoritative remaining anonymous guest free-trial analyses."""
+
+    limit: int
+    used: int
+    remaining: int
+    exhausted: bool
+    guest_token: str | None = None
+
+
 class DetectionAnalyzeResponse(BaseModel):
     """Response payload for POST /api/detection/analyze."""
 
@@ -127,3 +137,4 @@ class DetectionAnalyzeResponse(BaseModel):
     audio_metadata: AudioMetadataSchema
     limitations: str
     receipt_token: str | None = None
+    guest_quota: GuestQuotaSchema | None = None

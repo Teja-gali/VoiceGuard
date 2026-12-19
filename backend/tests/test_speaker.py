@@ -175,7 +175,7 @@ def test_speaker_service_verify_and_validation_guards():
 
 
 def test_api_speaker_verify_rejects_unauthenticated_before_inference():
-    """Phase 11 policy: /api/speaker/verify rejects anonymous calls with 401 before model execution."""
+    """Guest calls without an active quota DB or with invalid tokens are rejected before inference."""
     wav_ref = _make_voice_like_wav(f0_hz=140.0, duration_sec=1.5)
     with TestClient(create_app()) as client:
         client.app.state.speaker_service.unload()
@@ -186,7 +186,16 @@ def test_api_speaker_verify_rejects_unauthenticated_before_inference():
                 "file2": ("b.wav", wav_ref, "audio/wav"),
             },
         )
-        assert resp.status_code == 401
+        assert resp.status_code == 503
+        bad = client.post(
+            "/api/speaker/verify",
+            headers={"Authorization": "Bearer invalid.jwt.token"},
+            files={
+                "file1": ("a.wav", wav_ref, "audio/wav"),
+                "file2": ("b.wav", wav_ref, "audio/wav"),
+            },
+        )
+        assert bad.status_code in (401, 503)
 
 
 def test_api_speaker_verify_and_simultaneous_aasist_lifespan():

@@ -12,6 +12,8 @@ export default function GuestAuthModal({
   isOpen,
   onClose,
   intendedPath = '/quick-analysis',
+  heading = 'Unlock the Power of VoiceGuard',
+  description = 'Create your free account to analyze voices, verify speakers and access detailed AI-powered insights.',
 }) {
   const navigate = useNavigate();
   const closeBtnRef = useRef(null);
@@ -102,7 +104,7 @@ export default function GuestAuthModal({
                 className="font-display text-2xl sm:text-[28px] font-bold tracking-tight mb-3"
                 style={{ color: 'var(--vg-fg)' }}
               >
-                Unlock the Power of VoiceGuard
+                {heading}
               </h2>
 
               <p
@@ -110,8 +112,7 @@ export default function GuestAuthModal({
                 className="text-sm sm:text-[15px] leading-relaxed mb-7"
                 style={{ color: 'var(--vg-sub)' }}
               >
-                Create your free account to analyze voices, verify speakers and access detailed
-                AI-powered insights.
+                {description}
               </p>
 
               <div className="w-full space-y-3">

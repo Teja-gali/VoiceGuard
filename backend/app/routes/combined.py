@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from typing import Literal
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, Request, Response, UploadFile, status
 
-from app.auth import AuthenticatedUser, get_current_user
+from app.auth import AuthenticatedUser, get_optional_current_user
+from app.auth.guest_trial import GuestQuotaError, resolve_guest_identity
 from app.auth.receipts import sign_analysis_receipt
 from app.config import settings
 from app.models.aasist import ModelLoadError
@@ -15,6 +16,12 @@ from app.routes.speaker import _read_checked_upload
 from app.schemas.combined import CombinedAnalysisResponse
 from app.services.combined_service import CombinedService
 from app.services.deepfake_service import DeepfakeInferenceError
+from app.services.guest_quota_service import (
+    build_guest_error_response,
+    commit_guest_slot,
+    release_guest_slot,
+    reserve_guest_slot,
+)
 from app.services.inference_guard import run_bounded_cpu_inference
 from app.services.speaker_service import SpeakerVerificationError
 from app.utils.audio import AudioValidationError, TARGET_SAMPLE_RATE, UploadAudioFormat
@@ -56,6 +63,7 @@ def _get_combined_service(request: Request) -> CombinedService:
 )
 async def analyze_combined_voices(
     request: Request,
+    response: Response,
     file1: UploadFile = File(..., description="Reference voice audio file."),
     file2: UploadFile = File(..., description="Suspected voice audio file."),
     audio1_format: UploadAudioFormat = Query(default="auto"),
@@ -68,13 +76,30 @@ async def analyze_combined_voices(
         default=settings.AASIST_DEFAULT_MODE,
         description="AASIST analysis mode: 'first_window' (default) or 'full_recording'.",
     ),
-    current_user: AuthenticatedUser = Depends(get_current_user),
+    current_user: AuthenticatedUser | None = Depends(get_optional_current_user),
 ) -> CombinedAnalysisResponse:
     """Run unified AASIST + ECAPA-TDNN CPU analysis on reference and suspected recordings."""
     service = _get_combined_service(request)
 
     audio1_bytes = await _read_checked_upload(file1, "Reference Audio")
     audio2_bytes = await _read_checked_upload(file2, "Suspected Audio")
+
+    guest_identity = None
+    guest_slot_reserved = False
+    if current_user is None:
+        guest_identity = resolve_guest_identity(request, mint_if_missing=True)
+        try:
+            await reserve_guest_slot(request, guest_identity, "combined")
+            guest_slot_reserved = True
+        except GuestQuotaError as exc:
+            return build_guest_error_response(
+                request,
+                guest_identity,
+                status_code=exc.status_code,
+                detail=exc.detail,
+                code=exc.code,
+                remaining=exc.remaining,
+            )
 
     try:
         result = await run_bounded_cpu_inference(
@@ -93,13 +118,36 @@ async def analyze_combined_voices(
             analysis_mode=analysis_mode,
         )
     except AudioValidationError as exc:
+        if guest_slot_reserved and guest_identity is not None:
+            await release_guest_slot(request, guest_identity)
+            return build_guest_error_response(
+                request,
+                guest_identity,
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=str(exc),
+            )
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
     except (ModelLoadError, EcapaLoadError) as exc:
+        if guest_slot_reserved and guest_identity is not None:
+            await release_guest_slot(request, guest_identity)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(exc)) from exc
     except (DeepfakeInferenceError, SpeakerVerificationError) as exc:
+        if guest_slot_reserved and guest_identity is not None:
+            await release_guest_slot(request, guest_identity)
         raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(exc)) from exc
+    except BaseException:
+        if guest_slot_reserved and guest_identity is not None:
+            await release_guest_slot(request, guest_identity)
+        raise
 
-    result["receipt_token"] = sign_analysis_receipt(
-        "combined", result, user_id=str(current_user.id)
-    )
+    if current_user is None and guest_identity is not None:
+        result["receipt_token"] = None
+        result["guest_quota"] = await commit_guest_slot(
+            request, guest_identity, response, "combined"
+        )
+    else:
+        result["guest_quota"] = None
+        result["receipt_token"] = sign_analysis_receipt(
+            "combined", result, user_id=str(current_user.id)
+        )
     return CombinedAnalysisResponse(**result)

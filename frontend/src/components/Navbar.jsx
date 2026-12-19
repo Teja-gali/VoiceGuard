@@ -125,7 +125,29 @@ export default function Navbar() {
               })}
             </div>
           ) : (
-            <div className="hidden md:flex items-center gap-7 text-sm font-medium">
+            <div className="hidden md:flex items-center gap-6 text-sm font-medium">
+              <Link
+                to="/quick-analysis"
+                className={clsx(
+                  'transition whitespace-nowrap',
+                  location.pathname === '/quick-analysis'
+                    ? 'text-[var(--vg-ink-accent)] font-semibold'
+                    : 'text-[var(--vg-sub)] hover:text-[var(--vg-fg)]'
+                )}
+              >
+                Quick Analysis
+              </Link>
+              <Link
+                to="/audio-comparison"
+                className={clsx(
+                  'transition whitespace-nowrap',
+                  location.pathname === '/audio-comparison'
+                    ? 'text-[var(--vg-ink-accent)] font-semibold'
+                    : 'text-[var(--vg-sub)] hover:text-[var(--vg-fg)]'
+                )}
+              >
+                Comparison
+              </Link>
               <Link
                 to="/home#how-it-works"
                 className="text-[var(--vg-sub)] hover:text-[var(--vg-fg)] transition whitespace-nowrap"
@@ -319,6 +341,20 @@ export default function Navbar() {
                       className="block px-3.5 py-2.5 rounded-lg text-[15px] font-medium text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] min-h-[44px] flex items-center"
                     >
                       Home
+                    </Link>
+                    <Link
+                      to="/quick-analysis"
+                      onClick={closeMobile}
+                      className="block px-3.5 py-2.5 rounded-lg text-[15px] font-medium text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] min-h-[44px] flex items-center"
+                    >
+                      Quick Analysis
+                    </Link>
+                    <Link
+                      to="/audio-comparison"
+                      onClick={closeMobile}
+                      className="block px-3.5 py-2.5 rounded-lg text-[15px] font-medium text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] min-h-[44px] flex items-center"
+                    >
+                      Audio Comparison
                     </Link>
                     <Link
                       to="/home#how-it-works"

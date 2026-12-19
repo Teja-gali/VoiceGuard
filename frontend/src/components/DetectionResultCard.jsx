@@ -39,6 +39,7 @@ export default function DetectionResultCard({
   playbackTimeSec = 0,
   onSeekAudioSec = null,
   isAuthenticated = false,
+  onRequireAuth = null,
   onReset,
   title = 'Voice analysis',
 }) {
@@ -291,6 +292,7 @@ export default function DetectionResultCard({
         onRetrySave={onRetrySave}
         reportSavedNotice={reportSavedNotice}
         isAuthenticated={isAuthenticated}
+        onRequireAuth={onRequireAuth}
         accessToken={accessToken}
         feedbackType="authenticity"
         modelVersion={model.version || model.name}

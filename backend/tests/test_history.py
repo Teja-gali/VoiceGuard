@@ -230,14 +230,18 @@ def test_history_api_opt_in_save_rls_isolation_guest_protection(monkeypatch):
 
         wav = _make_wav_bytes()
 
-        # 1. Guest AI inference and history endpoints are rejected (401); DB stays empty
+        # 1. Guest AI inference without guest_trials DB fails closed (503); history stays strictly 401
+        from app.database.connection import DatabaseManager
+
+        app.state.db_manager = DatabaseManager(database_url="")
         assert (
             client.post(
                 "/api/detection/analyze",
                 files={"file": ("guest_clip.wav", wav, "audio/wav")},
             ).status_code
-            == 401
+            == 503
         )
+        app.state.db_manager = fake_db
         assert client.get("/api/history").status_code == 401
         assert client.get("/api/history/dashboard").status_code == 401
 

@@ -19,6 +19,7 @@ import {
   ZoomOut,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useGuestTrial } from '../context/GuestTrialContext';
 import { useTheme } from '../context/ThemeContext';
 import { useAutoSaveWorkspace } from '../hooks/useAutoSaveWorkspace';
 import {
@@ -60,6 +61,7 @@ import GoldenMicStage from '../components/GoldenMicStage';
 import ListeningRoomHeader from '../components/ListeningRoomHeader';
 import ListeningErrorState from '../components/ListeningErrorState';
 import MicrophoneRecorderModal from '../components/MicrophoneRecorderModal';
+import GuestAuthModal from '../components/GuestAuthModal';
 import { resolveDisplayUsername } from './HomePage';
 
 function extractFormatFromFile(file) {
@@ -73,8 +75,19 @@ function extractFormatFromFile(file) {
 export default function QuickAnalysisPage() {
   const location = useLocation();
   const { user, profile, session, accessToken, isAuthenticated } = useAuth();
+  const {
+    quota: guestQuota,
+    formatLabel: guestTrialLabel,
+    applyQuotaPayload,
+    refreshQuota,
+  } = useGuestTrial();
   const { isAuthenticatedTheme } = useTheme();
   const workspace = useAutoSaveWorkspace(accessToken, isAuthenticated);
+  const [authModalState, setAuthModalState] = useState({ open: false, reason: null });
+
+  const openGuestAuthModal = useCallback((reason = 'exhausted') => {
+    setAuthModalState({ open: true, reason });
+  }, []);
 
   const [targetSlot, setTargetSlot] = useState(null);
   const [refSlot, setRefSlot] = useState(null);
@@ -413,6 +426,10 @@ export default function QuickAnalysisPage() {
   }, [cancelInFlight, workspace]);
 
   const executeAnalysis = async (requestedMode, { isReanalyze = false } = {}) => {
+    if (!isAuthenticated && guestQuota?.exhausted) {
+      openGuestAuthModal('exhausted');
+      return;
+    }
     if (!targetSlot?.file) {
       setErrorMsg('Please upload or record a voice sample first.');
       return;
@@ -501,6 +518,14 @@ export default function QuickAnalysisPage() {
       setResultData(responsePayload);
       setAnalyzedAt(stamp);
 
+      if (!isAuthenticated) {
+        if (responsePayload?.guest_quota) {
+          applyQuotaPayload(responsePayload.guest_quota);
+        } else {
+          refreshQuota();
+        }
+      }
+
       const targetMeta =
         requestedMode === 'detection'
           ? responsePayload?.audio_metadata
@@ -532,6 +557,17 @@ export default function QuickAnalysisPage() {
       }
     } catch (err) {
       if (err?.name === 'AbortError' || requestIdRef.current !== reqId) return;
+      if (!isAuthenticated) {
+        if (err?.code === 'GUEST_QUOTA_EXHAUSTED') {
+          refreshQuota();
+          openGuestAuthModal('exhausted');
+        } else if (
+          err?.code === 'GUEST_CONCURRENCY_LIMIT' ||
+          err?.code === 'GUEST_IP_RATE_LIMIT'
+        ) {
+          refreshQuota();
+        }
+      }
       setErrorMsg(err?.message || 'Audio analysis failed. Please try again.');
     } finally {
       if (requestIdRef.current === reqId) {
@@ -751,6 +787,10 @@ export default function QuickAnalysisPage() {
   };
 
   const handleDownloadPdf = async () => {
+    if (!isAuthenticated) {
+      openGuestAuthModal('pdf');
+      return;
+    }
     if (!resultData || !activeMode) return;
     const userDisplayName = isAuthenticated
       ? resolveDisplayUsername(user, profile, session)
@@ -826,6 +866,26 @@ export default function QuickAnalysisPage() {
             <p className="text-sm sm:text-base text-[var(--vg-sub)] leading-relaxed">
               Record a clip or upload audio to check for signs of AI generation.
             </p>
+            {!isAuthenticated && (
+              <div
+                data-testid="guest-trial-banner"
+                className="mt-2 inline-flex flex-wrap items-center justify-center gap-2 rounded-full border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] px-3.5 py-1.5 text-xs font-semibold text-[var(--vg-fg)]"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: 'var(--vg-ink-accent)' }}
+                  aria-hidden="true"
+                />
+                <span>{guestTrialLabel || 'Checking free trial...'}</span>
+                <button
+                  type="button"
+                  onClick={() => openGuestAuthModal('save')}
+                  className="text-[var(--vg-ink-accent)] underline underline-offset-2 ml-1"
+                >
+                  Sign in for saved history &amp; PDF
+                </button>
+              </div>
+            )}
             {reanalyzeNotice && (
               <div className="mt-3 inline-flex items-start gap-2 rounded-xl border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] px-3.5 py-2 text-xs text-[var(--vg-fg)] text-left max-w-xl">
                 <Info className="h-4 w-4 text-[var(--vg-ink-accent)] flex-shrink-0 mt-0.5" />
@@ -978,6 +1038,32 @@ export default function QuickAnalysisPage() {
           <div className="glass-card p-4 border border-brand-400/40 text-xs sm:text-sm text-white flex items-start gap-2.5">
             <Info className="h-4 w-4 text-brand-300 flex-shrink-0 mt-0.5" />
             <span>{reanalyzeNotice}</span>
+          </div>
+        )}
+
+        {!isAuthenticated && (
+          <div
+            data-testid="guest-trial-banner"
+            className="rounded-xl border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] px-4 py-2.5 text-xs sm:text-sm text-[var(--vg-fg)] flex flex-wrap items-center justify-between gap-2"
+          >
+            <div className="flex items-center gap-2 font-semibold">
+              <span
+                className="h-2 w-2 rounded-full flex-shrink-0"
+                style={{ backgroundColor: 'var(--vg-ink-accent)' }}
+                aria-hidden="true"
+              />
+              <span>{guestTrialLabel || 'Checking free trial...'}</span>
+              <span className="font-normal text-[var(--vg-sub)]">
+                · Shared across Quick Analysis &amp; Audio Comparison
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => openGuestAuthModal(guestQuota?.exhausted ? 'exhausted' : 'save')}
+              className="text-xs font-semibold text-[var(--vg-ink-accent)] underline underline-offset-4"
+            >
+              Sign in to save history &amp; download PDF
+            </button>
           </div>
         )}
 
@@ -1414,6 +1500,7 @@ export default function QuickAnalysisPage() {
               playbackTimeSec={seekPreviewSec}
               onSeekAudioSec={(sec) => setSeekPreviewSec(sec)}
               isAuthenticated={isAuthenticated}
+              onRequireAuth={() => openGuestAuthModal('pdf')}
               onReset={handleResetAll}
             />
           )}
@@ -1434,6 +1521,7 @@ export default function QuickAnalysisPage() {
               reportSavedNotice={workspace.reportSavedNotice}
               accessToken={accessToken}
               isAuthenticated={isAuthenticated}
+              onRequireAuth={() => openGuestAuthModal('pdf')}
               onReset={handleResetAll}
             />
           )}
@@ -1455,6 +1543,7 @@ export default function QuickAnalysisPage() {
               reportSavedNotice={workspace.reportSavedNotice}
               accessToken={accessToken}
               isAuthenticated={isAuthenticated}
+              onRequireAuth={() => openGuestAuthModal('pdf')}
               onReset={handleResetAll}
             />
           )}
@@ -1467,6 +1556,26 @@ export default function QuickAnalysisPage() {
         onClose={() => setHeroRecorderOpen(false)}
         onRecorded={(file, elapsedMs) => handleSelectTarget(file, elapsedMs)}
         roleLabel="Quick Voice Analysis"
+      />
+
+      <GuestAuthModal
+        isOpen={authModalState.open}
+        onClose={() => setAuthModalState({ open: false, reason: null })}
+        intendedPath="/quick-analysis"
+        heading={
+          authModalState.reason === 'exhausted'
+            ? "You've used your 2 free guest analyses"
+            : authModalState.reason === 'pdf'
+            ? 'Sign in to download PDF reports'
+            : 'Save your analyses with a free account'
+        }
+        description={
+          authModalState.reason === 'exhausted'
+            ? 'Create a free account or sign in to continue analyzing voices, save your history, and download detailed PDF reports.'
+            : authModalState.reason === 'pdf'
+            ? 'Create a free account or sign in to export A4 PDF reports, save analysis history, and access your dashboard.'
+            : 'Guest results are not saved. Create a free account or sign in to keep history, rename scans, and download PDF reports.'
+        }
       />
     </div>
   );

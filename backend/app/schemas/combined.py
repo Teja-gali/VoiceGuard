@@ -8,6 +8,7 @@ from pydantic import BaseModel, Field
 
 from app.schemas.detection import (
     AudioQualitySchema,
+    GuestQuotaSchema,
     ModelInfoSchema,
     QualityWarningSchema,
     WindowScoreSchema,
@@ -122,3 +123,4 @@ class CombinedAnalysisResponse(BaseModel):
     models: CombinedModelsInfoSchema
     limitations: str
     receipt_token: str | None = None
+    guest_quota: GuestQuotaSchema | None = None

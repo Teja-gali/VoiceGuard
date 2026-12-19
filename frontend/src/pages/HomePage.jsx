@@ -11,7 +11,8 @@ import {
   Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
-import { ToolPreview } from '../components/SampleDemo';
+import { useGuestTrial } from '../context/GuestTrialContext';
+import ToolPreview from '../components/ToolPreview';
 import FaceOfSoundHero from '../components/FaceOfSoundHero';
 import GuestAuthModal from '../components/GuestAuthModal';
 import { consumePendingAuthRedirect } from '../utils/redirectSafety';
@@ -23,10 +24,12 @@ export default function HomePage() {
   const navigate = useNavigate();
   const location = useLocation();
   const { user, profile, session, isAuthenticated } = useAuth();
+  const { quota: guestQuota, formatLabel: guestTrialLabel } = useGuestTrial();
   const [contactEmail, setContactEmail] = useState('');
   const [contactMsg, setContactMsg] = useState('');
   const [contactSent, setContactSent] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalCopy, setAuthModalCopy] = useState(null);
   const [intendedPath, setIntendedPath] = useState('/quick-analysis');
   const [engineStatus, setEngineStatus] = useState({
     label: 'Checking engine...',
@@ -95,12 +98,23 @@ export default function HomePage() {
     };
   }, []);
 
-  const handleOpenRestricted = (targetPath) => {
-    if (isAuthenticated) {
+  const GUEST_ALLOWED_TOOLS = new Set(['/quick-analysis', '/audio-comparison']);
+
+  const handleOpenTool = (targetPath, { requireAuth = false, exhaustedPrompt = false } = {}) => {
+    if (isAuthenticated || (!requireAuth && GUEST_ALLOWED_TOOLS.has(targetPath))) {
       navigate(targetPath);
       return;
     }
     setIntendedPath(targetPath);
+    setAuthModalCopy(
+      exhaustedPrompt
+        ? {
+            heading: "You've used your 2 free guest analyses",
+            description:
+              'Create a free account or sign in to continue analyzing voices, save history, and download PDF reports.',
+          }
+        : null
+    );
     setAuthModalOpen(true);
   };
 
@@ -129,7 +143,8 @@ export default function HomePage() {
         'Single-recording AI voice detection with audio quality checks, waveform & spectrogram inspection, and Quick Scan or Full Recording modes.',
       path: '/quick-analysis',
       tag: 'AASIST',
-      actionLabel: isAuthenticated ? 'Open Quick Analysis' : 'Sign in to analyze',
+      guestAllowed: true,
+      actionLabel: isAuthenticated ? 'Open Quick Analysis' : 'Try free analysis',
     },
     {
       title: 'Audio Comparison',
@@ -137,7 +152,8 @@ export default function HomePage() {
         'Compare two recordings for speaker similarity, individual authenticity, reference reliability, and dual waveforms & spectrograms.',
       path: '/audio-comparison',
       tag: 'AASIST + ECAPA',
-      actionLabel: isAuthenticated ? 'Compare Voices' : 'Sign in to compare',
+      guestAllowed: true,
+      actionLabel: isAuthenticated ? 'Compare Voices' : 'Try free comparison',
     },
     {
       title: 'Dashboard',
@@ -145,6 +161,7 @@ export default function HomePage() {
         'Live usage counts, prediction distributions, recent scans, and workspace trends strictly scoped to your verified account.',
       path: '/dashboard',
       tag: 'Analytics',
+      guestAllowed: false,
       actionLabel: isAuthenticated ? 'Open Dashboard' : 'Sign in to view',
     },
     {
@@ -153,6 +170,7 @@ export default function HomePage() {
         'Automatically saved analyses with filters, renaming, re-analysis, CSV export, and reproducible A4 PDF forensic reports.',
       path: '/reports',
       tag: 'Archive',
+      guestAllowed: false,
       actionLabel: isAuthenticated ? 'View Reports' : 'Sign in to view',
     },
   ];
@@ -183,8 +201,11 @@ export default function HomePage() {
         profile={profile}
         session={session}
         isAuthenticated={isAuthenticated}
-        onAnalyzeClick={() => handleOpenRestricted('/quick-analysis')}
-        onCompareClick={() => handleOpenRestricted('/audio-comparison')}
+        guestTrialLabel={guestTrialLabel}
+        guestTrialExhausted={Boolean(guestQuota?.exhausted)}
+        onAnalyzeClick={() => handleOpenTool('/quick-analysis')}
+        onCompareClick={() => handleOpenTool('/audio-comparison')}
+        onSignInClick={() => handleOpenTool('/quick-analysis', { requireAuth: true, exhaustedPrompt: true })}
       />
 
       {/* Restrained Live Engine Status Strip */}
@@ -253,7 +274,7 @@ export default function HomePage() {
             <div className="eyebrow mb-3">Workspace</div>
             <h2 className="section-title">Everything in two focused tools</h2>
             <p className="section-subtitle">
-              Preview the tools below. Sign in to check your own recordings and save reports.
+              Try Quick Analysis or Audio Comparison free (2 guest analyses total). Sign in for saved history, dashboard, and PDF reports.
             </p>
           </div>
 
@@ -284,10 +305,12 @@ export default function HomePage() {
                 <div>
                   <button
                     type="button"
-                    onClick={() => handleOpenRestricted(feature.path)}
+                    onClick={() => handleOpenTool(feature.path, { requireAuth: !feature.guestAllowed })}
                     className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--vg-fg)] hover:text-[var(--vg-ink-accent)] transition"
                   >
-                    {!isAuthenticated && <Lock className="h-3.5 w-3.5 text-[var(--vg-muted)]" />}
+                    {!isAuthenticated && !feature.guestAllowed && (
+                      <Lock className="h-3.5 w-3.5 text-[var(--vg-muted)]" />
+                    )}
                     <span className="underline underline-offset-[5px] decoration-[var(--vg-line)]">
                       {feature.actionLabel}
                     </span>
@@ -387,6 +410,7 @@ export default function HomePage() {
         isOpen={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         intendedPath={intendedPath}
+        {...(authModalCopy || {})}
       />
     </div>
   );

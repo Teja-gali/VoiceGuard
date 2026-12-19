@@ -147,7 +147,7 @@ def test_deepfake_service_deterministic_cpu_inference():
 
 
 def test_api_analyze_rejects_unauthenticated_before_inference():
-    """Phase 11 policy: unauthenticated or invalid Bearer tokens return 401 before decoding/inference."""
+    """Invalid Bearer tokens return 401/503 and unconfigured guest DB fails closed (503) before inference."""
     wav = _make_speech_like_wav()
     with TestClient(create_app()) as client:
         client.app.state.deepfake_service.unload()
@@ -156,7 +156,7 @@ def test_api_analyze_rejects_unauthenticated_before_inference():
             "/api/detection/analyze",
             files={"file": ("guest.wav", wav, "audio/wav")},
         )
-        assert unauth.status_code == 401
+        assert unauth.status_code == 503
 
         bad_tok = client.post(
             "/api/detection/analyze",

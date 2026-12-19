@@ -1,8 +1,34 @@
 import { useEffect, useRef } from 'react';
-import { ArrowUpRight, Waves } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
-import SampleDemo from './SampleDemo';
 import { resolveGreetingNames } from '../utils/displayName';
+
+/**
+ * Custom dual-waveform icon depicting two distinct voice waveforms facing each other.
+ */
+function FacingWaveformsIcon({ className = '' }) {
+  return (
+    <svg
+      viewBox="0 0 28 20"
+      fill="none"
+      aria-hidden="true"
+      className={className}
+    >
+      {/* Left voice waveform (facing right) */}
+      <rect x="1.5" y="7.5" width="2" height="5" rx="1" fill="currentColor" opacity="0.6" />
+      <rect x="4.75" y="4" width="2" height="12" rx="1" fill="currentColor" opacity="0.85" />
+      <rect x="8" y="2" width="2" height="16" rx="1" fill="currentColor" />
+      <rect x="11.25" y="6" width="1.9" height="8" rx="0.95" fill="currentColor" opacity="0.9" />
+      {/* Subtle mirror divider */}
+      <line x1="14" y1="3" x2="14" y2="17" stroke="currentColor" strokeWidth="1" strokeDasharray="2 2" opacity="0.38" />
+      {/* Right voice waveform (distinct rhythm, facing left) */}
+      <rect x="15.05" y="5" width="1.9" height="10" rx="0.95" fill="currentColor" opacity="0.9" />
+      <rect x="18.15" y="3" width="2" height="14" rx="1" fill="currentColor" />
+      <rect x="21.4" y="6.5" width="2" height="7" rx="1" fill="currentColor" opacity="0.82" />
+      <rect x="24.65" y="8" width="2" height="4" rx="1" fill="currentColor" opacity="0.58" />
+    </svg>
+  );
+}
 
 /**
  * FaceOfSoundHero — VoiceGuard hero matching desktop-reference.png,
@@ -22,8 +48,11 @@ export default function FaceOfSoundHero({
   profile = null,
   session = null,
   isAuthenticated = false,
+  guestTrialLabel = '',
+  guestTrialExhausted = false,
   onAnalyzeClick,
   onCompareClick,
+  onSignInClick,
 }) {
   const { isDark, isAuthenticatedTheme, reducedMotion, backgroundAnimations } = useTheme();
   const heroRef = useRef(null);
@@ -318,12 +347,12 @@ export default function FaceOfSoundHero({
 
       {/* CTA block (order 3 on mobile beneath face art, row 2 col 1 on desktop) */}
       <div className="vg-hero-actions">
-        <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-6">
+        <div className="flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4">
           <button
             type="button"
             onClick={onAnalyzeClick}
             data-testid="hero-analyze-btn"
-            className="btn-primary text-[15px] sm:text-base px-6 py-3.5 sm:py-4 rounded-[10px] w-full sm:w-auto justify-center whitespace-nowrap"
+            className="btn-primary min-h-[52px] text-[15px] sm:text-base px-6 py-3.5 sm:py-4 rounded-[10px] w-full sm:w-auto justify-center whitespace-nowrap"
           >
             <span>Analyze a voice</span>
             <ArrowUpRight className="h-4 w-4 flex-shrink-0" strokeWidth={2.5} />
@@ -333,9 +362,9 @@ export default function FaceOfSoundHero({
             type="button"
             onClick={onCompareClick}
             data-testid="hero-compare-btn"
-            className="vg-compare"
+            className="vg-compare-btn min-h-[52px] text-[15px] sm:text-base px-6 py-3.5 sm:py-4 rounded-[10px] w-full sm:w-auto justify-center whitespace-nowrap"
           >
-            <Waves className="h-5 w-5 text-[var(--vg-ink-accent)] flex-shrink-0" />
+            <FacingWaveformsIcon className="vg-compare-icon h-5 w-7 flex-shrink-0" />
             <span>Compare voices</span>
           </button>
         </div>
@@ -345,9 +374,33 @@ export default function FaceOfSoundHero({
             Signed in · AASIST &amp; ECAPA-TDNN
           </small>
         ) : (
-          <div className="vg-hero-note mt-2 flex flex-wrap items-center justify-center sm:justify-start gap-x-3">
-            <SampleDemo onAnalyze={onAnalyzeClick} />
-            <span className="text-[13px] text-[var(--vg-sub)]">No sign-in needed for the demo</span>
+          <div className="vg-hero-note mt-3.5 flex flex-wrap items-center justify-center sm:justify-start gap-x-3 gap-y-1.5">
+            {guestTrialExhausted && onSignInClick ? (
+              <button
+                type="button"
+                onClick={onSignInClick}
+                data-testid="hero-guest-trial-status"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--vg-ink-accent)] px-3 py-1 text-[12.5px] font-semibold text-[var(--vg-ink-accent)] hover:bg-[var(--vg-subtle-bg)] transition"
+              >
+                <span className="h-1.5 w-1.5 rounded-full bg-[var(--vg-ink-accent)]" aria-hidden="true" />
+                {guestTrialLabel}
+              </button>
+            ) : (
+              <span
+                data-testid="hero-guest-trial-status"
+                className="inline-flex items-center gap-2 rounded-full border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] px-3 py-1 text-[12.5px] font-semibold text-[var(--vg-fg)]"
+              >
+                <span
+                  className="h-1.5 w-1.5 rounded-full flex-shrink-0"
+                  style={{ backgroundColor: 'var(--vg-ink-accent)' }}
+                  aria-hidden="true"
+                />
+                {guestTrialLabel || 'Checking free trial...'}
+              </span>
+            )}
+            <span className="text-[12.5px] text-[var(--vg-sub)]">
+              No sign-in needed · Results aren&apos;t saved
+            </span>
           </div>
         )}
       </div>

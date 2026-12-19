@@ -162,8 +162,8 @@ def test_ai_endpoints_remain_operational_when_database_unavailable(monkeypatch):
         assert ai_resp.status_code == 200
         assert ai_resp.json()["result"] in {"genuine", "spoof"}
 
-        # Protected endpoints require auth (401 without token); /api/profiles root is not exposed (404)
-        assert client.post("/api/detection/analyze", files={"file": ("g.wav", wav_bytes, "audio/wav")}).status_code == 401
+        # Guest AI inference fails closed (503) when DB quota is down; private endpoints require auth (401)
+        assert client.post("/api/detection/analyze", files={"file": ("g.wav", wav_bytes, "audio/wav")}).status_code == 503
         assert client.get("/api/history").status_code == 401
         assert client.get("/api/history/dashboard").status_code == 401
         assert client.get("/api/profiles").status_code == 404

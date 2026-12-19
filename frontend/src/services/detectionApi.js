@@ -7,6 +7,11 @@
  */
 
 import { supabase } from '../lib/supabaseClient';
+import {
+  GUEST_TOKEN_HEADER,
+  getStoredGuestToken,
+  storeGuestToken,
+} from './guestTrialApi';
 
 export const PRODUCTION_DEFAULT_API_URL = 'https://voice-guard-jade.vercel.app';
 export const BACKEND_MAX_UPLOAD_BYTES = 15 * 1024 * 1024; // Dedicated FastAPI limit (15 MiB)
@@ -66,12 +71,16 @@ function _formatMb(bytes) {
 }
 
 export class DetectionApiError extends Error {
-  constructor(message, { status = null, code = 'DETECTION_ERROR', detail = null } = {}) {
+  constructor(
+    message,
+    { status = null, code = 'DETECTION_ERROR', detail = null, remaining = null } = {}
+  ) {
     super(message);
     this.name = 'DetectionApiError';
     this.status = status;
     this.code = code;
     this.detail = detail;
+    this.remaining = remaining;
   }
 }
 
@@ -239,8 +248,9 @@ export function getPreferredRecorderOptions() {
 }
 
 /**
- * Shared multipart/form-data upload helper with Bearer JWT auth, 401 refresh retry,
- * timeout handling, and FastAPI error mapping.
+ * Shared multipart/form-data upload helper supporting both authenticated Bearer JWT
+ * (with 401 refresh retry) and anonymous guest free-trial calls (HttpOnly cookie +
+ * signed header fallback), timeout handling, and FastAPI error mapping.
  */
 export async function postMultipartAudio(
   endpointPath,
@@ -248,12 +258,6 @@ export async function postMultipartAudio(
   { signal = null, accessToken = null } = {}
 ) {
   let token = await resolveSupabaseAccessToken(accessToken);
-  if (!token) {
-    throw new DetectionApiError(
-      'Authentication required. Please sign in or create an account to run voice analysis.',
-      { status: 401, code: 'AUTH_REQUIRED' }
-    );
-  }
 
   const baseUrl = getApiBaseUrl();
   const normalizedPath = endpointPath.startsWith('/') ? endpointPath : `/${endpointPath}`;
@@ -267,24 +271,38 @@ export async function postMultipartAudio(
       ? AbortSignal.any([signal, timeoutController.signal])
       : timeoutController.signal;
 
-  const sendAttempt = (bearerToken) =>
-    fetch(endpoint, {
+  const sendAttempt = (bearerToken) => {
+    const headers = {};
+    if (bearerToken) {
+      headers.Authorization = `Bearer ${bearerToken}`;
+    } else {
+      const guestToken = getStoredGuestToken();
+      if (guestToken) {
+        headers[GUEST_TOKEN_HEADER] = guestToken;
+      }
+    }
+    return fetch(endpoint, {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${bearerToken}`,
-      },
+      headers,
+      credentials: 'include',
       body: formData,
       signal: combinedSignal,
     });
+  };
 
   try {
     let response = await sendAttempt(token);
 
-    if (response.status === 401 && !accessToken) {
+    if (response.status === 401 && token && !accessToken) {
       const refreshedToken = await refreshSupabaseAccessToken();
       if (refreshedToken) {
         response = await sendAttempt(refreshedToken);
       }
+    }
+
+    const headerGuestToken = response.headers.get(GUEST_TOKEN_HEADER);
+    if (headerGuestToken) {
+      storeGuestToken(headerGuestToken);
     }
 
     let payload = null;
@@ -294,12 +312,22 @@ export async function postMultipartAudio(
       payload = null;
     }
 
+    if (payload?.guest_token) {
+      storeGuestToken(payload.guest_token);
+    }
+    if (payload?.guest_quota?.guest_token) {
+      storeGuestToken(payload.guest_quota.guest_token);
+    }
+
     if (!response.ok) {
       const detail = payload?.detail ?? null;
+      const serverCode = typeof payload?.code === 'string' ? payload.code : `HTTP_${response.status}`;
+      const remaining = typeof payload?.remaining === 'number' ? payload.remaining : null;
       throw new DetectionApiError(mapHttpErrorMessage(response.status, detail), {
         status: response.status,
-        code: `HTTP_${response.status}`,
+        code: serverCode,
         detail,
+        remaining,
       });
     }
 

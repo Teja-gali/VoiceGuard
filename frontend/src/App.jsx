@@ -2,6 +2,7 @@ import WelcomeIntro from './components/WelcomeIntro';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
+import { GuestTrialProvider } from './context/GuestTrialContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AnimatePresence } from 'framer-motion';
 import MainLayout from './layouts/MainLayout';
@@ -46,7 +47,8 @@ export default function App() {
 
   return (
     <AuthProvider>
-      <ThemeProvider>
+      <GuestTrialProvider>
+        <ThemeProvider>
         <ScrollToTop />
         <WelcomeIntro />
         {!isHeroHome && <AudioWaveBackground />}
@@ -81,23 +83,11 @@ export default function App() {
               <Route path="/features/audio-comparison" element={<Navigate to="/audio-comparison" replace />} />
               <Route path="/settings" element={<Navigate to="/profile" replace />} />
 
-              {/* Authenticated-only analysis tools & workspace routes */}
-              <Route
-                path="/quick-analysis"
-                element={
-                  <ProtectedRoute>
-                    <QuickAnalysisPage />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/audio-comparison"
-                element={
-                  <ProtectedRoute>
-                    <AudioComparisonFeature />
-                  </ProtectedRoute>
-                }
-              />
+              {/* Guest-accessible analysis tools (server-enforced 2-use shared trial) */}
+              <Route path="/quick-analysis" element={<QuickAnalysisPage />} />
+              <Route path="/audio-comparison" element={<AudioComparisonFeature />} />
+
+              {/* Authenticated-only workspace routes */}
               <Route
                 path="/dashboard"
                 element={
@@ -143,7 +133,8 @@ export default function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AnimatePresence>
-      </ThemeProvider>
+        </ThemeProvider>
+      </GuestTrialProvider>
     </AuthProvider>
   );
 }

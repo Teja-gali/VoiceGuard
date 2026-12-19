@@ -21,8 +21,13 @@ jobs:
       - name: Secret pattern scan
         working-directory: .
         run: |
-          if git grep -nE 'sb_secret_|-----BEGIN .*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}' -- ':!.github/workflows/*'; then
+          # Keep scanning all files (including backend/.env.example) and exclude only
+          # the exact documented commented placeholder line in backend/.env.example.
+          MATCHES=$(git grep -nE 'sb_secret_[A-Za-z0-9_-]{8,}|-----BEGIN .*PRIVATE KEY-----|ghp_[A-Za-z0-9]{20,}' -- ':!.github/workflows/*' \
+            | grep -vE '^backend/\.env\.example:[0-9]+:#[[:space:]]*SUPABASE_SECRET_KEY=sb_secret_your_secret_key_here$' || true)
+          if [ -n "$MATCHES" ]; then
             echo "Potential hardcoded secret detected!"
+            echo "$MATCHES"
             exit 1
           fi
 

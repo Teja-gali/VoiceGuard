@@ -274,25 +274,25 @@ def test_protected_routes_profile_lifecycle_cross_user_denial_and_guest_access(m
         assert cross_resp.status_code == 403
         assert client.get(f"/api/profiles/{user_a}", headers={"Authorization": f"Bearer {token_a}"}).status_code == 200
 
-        # 6. Guest access MUST be denied across all AI inference endpoints (401 before inference)
+        # 6. Guest access without DB quota backing fails closed (503) instead of bypassing quota
         wav = _make_wav_bytes(duration_sec=1.5)
         assert (
             client.post("/api/detection/analyze", files={"file": ("guest.wav", wav, "audio/wav")}).status_code
-            == 401
+            == 503
         )
         assert (
             client.post(
                 "/api/speaker/verify",
                 files={"file1": ("a.wav", wav, "audio/wav"), "file2": ("b.wav", wav, "audio/wav")},
             ).status_code
-            == 401
+            == 503
         )
         assert (
             client.post(
                 "/api/analysis/combined",
                 files={"file1": ("a.wav", wav, "audio/wav"), "file2": ("b.wav", wav, "audio/wav")},
             ).status_code
-            == 401
+            == 503
         )
 
         # Authenticated user_a CAN run AI detection
@@ -334,13 +334,13 @@ def test_supabase_auth_unavailable_returns_503_while_health_stays_public():
         )
         assert ai_auth_resp.status_code == 503
 
-        # Anonymous request -> 401
+        # Anonymous request without guest quota DB configured -> 503 fail closed (never bypasses quota)
         assert (
             client.post(
                 "/api/detection/analyze",
                 files={"file": ("guest_offline.wav", wav, "audio/wav")},
             ).status_code
-            == 401
+            == 503
         )
 
         # Public health remains 200

@@ -247,6 +247,7 @@ export default function CombinedResultCard({
   reportSavedNotice = '',
   accessToken = null,
   isAuthenticated = false,
+  onRequireAuth = null,
   onReset,
 }) {
   const [detailsOpen, setDetailsOpen] = useState(false);
@@ -513,6 +514,7 @@ export default function CombinedResultCard({
         onRetrySave={onRetrySave}
         reportSavedNotice={reportSavedNotice}
         isAuthenticated={isAuthenticated}
+        onRequireAuth={onRequireAuth}
         accessToken={accessToken}
         feedbackType="speaker"
         modelVersion={`${models?.aasist?.version || 'AASIST'} + ${models?.ecapa?.version || 'ECAPA'}`}

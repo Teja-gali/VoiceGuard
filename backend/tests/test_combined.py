@@ -191,7 +191,7 @@ def test_combined_service_with_mocked_model_outputs_reuses_single_pass_preproces
 
 
 def test_api_combined_rejects_unauthenticated_before_inference():
-    """Phase 11 policy: /api/analysis/combined returns 401 before audio decoding or model execution."""
+    """Guest calls without an active quota DB or with invalid tokens are rejected before inference."""
     wav = _make_voice_wav(duration_sec=1.5)
     with TestClient(create_app()) as client:
         client.app.state.deepfake_service.unload()
@@ -202,7 +202,16 @@ def test_api_combined_rejects_unauthenticated_before_inference():
                 "file2": ("s.wav", wav, "audio/wav"),
             },
         )
-        assert r_unauth.status_code == 401
+        assert r_unauth.status_code == 503
+        r_bad = client.post(
+            "/api/analysis/combined",
+            headers={"Authorization": "Bearer invalid.jwt.token"},
+            files={
+                "file1": ("r.wav", wav, "audio/wav"),
+                "file2": ("s.wav", wav, "audio/wav"),
+            },
+        )
+        assert r_bad.status_code in (401, 503)
 
 
 def test_api_combined_real_models_reuse_singletons_and_disclose_window():
