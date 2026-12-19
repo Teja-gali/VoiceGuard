@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
-import { ArrowUpRight, Lock, Waves } from 'lucide-react';
+import { ArrowUpRight, Waves } from 'lucide-react';
 import { useTheme } from '../context/ThemeContext';
+import SampleDemo from './SampleDemo';
 import { resolveGreetingNames } from '../utils/displayName';
 
 /**
@@ -332,25 +333,23 @@ export default function FaceOfSoundHero({
             type="button"
             onClick={onCompareClick}
             data-testid="hero-compare-btn"
-            className="inline-flex items-center justify-center sm:justify-start gap-2.5 py-2.5 text-[15px] sm:text-base font-medium text-[var(--vg-fg)] hover:opacity-80 transition w-full sm:w-auto whitespace-nowrap"
+            className="vg-compare"
           >
             <Waves className="h-5 w-5 text-[var(--vg-ink-accent)] flex-shrink-0" />
-            <span className="underline underline-offset-[6px] decoration-[var(--vg-line)]">
-              Compare voices
-            </span>
+            <span>Compare voices</span>
           </button>
         </div>
 
-        <small className="vg-hero-note mt-3.5 flex items-center justify-center sm:justify-start gap-1.5 text-[13px] text-[var(--vg-sub)]">
-          {isAuthenticated ? (
-            <span>Signed in · Live AASIST &amp; ECAPA-TDNN inference.</span>
-          ) : (
-            <>
-              <Lock className="h-3.5 w-3.5 flex-shrink-0" />
-              <span>Sign in to analyze your audio.</span>
-            </>
-          )}
-        </small>
+        {isAuthenticated ? (
+          <small className="vg-hero-note mt-3.5 block text-[13px] text-[var(--vg-sub)]">
+            Signed in · AASIST &amp; ECAPA-TDNN
+          </small>
+        ) : (
+          <div className="vg-hero-note mt-2 flex flex-wrap items-center justify-center sm:justify-start gap-x-3">
+            <SampleDemo onAnalyze={onAnalyzeClick} />
+            <span className="text-[13px] text-[var(--vg-sub)]">No sign-in needed for the demo</span>
+          </div>
+        )}
       </div>
     </section>
   );

@@ -2,9 +2,7 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { motion } from 'framer-motion';
 import {
-  Shield,
   AudioLines,
-  BarChart3,
   ArrowUpRight,
   Upload,
   Scan,
@@ -13,6 +11,7 @@ import {
   Lock,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { ToolPreview } from '../components/SampleDemo';
 import FaceOfSoundHero from '../components/FaceOfSoundHero';
 import GuestAuthModal from '../components/GuestAuthModal';
 import { consumePendingAuthRedirect } from '../utils/redirectSafety';
@@ -125,7 +124,6 @@ export default function HomePage() {
 
   const features = [
     {
-      icon: Shield,
       title: 'Quick Voice Analysis',
       description:
         'Single-recording AI voice detection with audio quality checks, waveform & spectrogram inspection, and Quick Scan or Full Recording modes.',
@@ -134,7 +132,6 @@ export default function HomePage() {
       actionLabel: isAuthenticated ? 'Open Quick Analysis' : 'Sign in to analyze',
     },
     {
-      icon: AudioLines,
       title: 'Audio Comparison',
       description:
         'Compare two recordings for speaker similarity, individual authenticity, reference reliability, and dual waveforms & spectrograms.',
@@ -143,7 +140,6 @@ export default function HomePage() {
       actionLabel: isAuthenticated ? 'Compare Voices' : 'Sign in to compare',
     },
     {
-      icon: BarChart3,
       title: 'Dashboard',
       description:
         'Live usage counts, prediction distributions, recent scans, and workspace trends strictly scoped to your verified account.',
@@ -152,7 +148,6 @@ export default function HomePage() {
       actionLabel: isAuthenticated ? 'Open Dashboard' : 'Sign in to view',
     },
     {
-      icon: FileText,
       title: 'History & Reports',
       description:
         'Automatically saved analyses with filters, renaming, re-analysis, CSV export, and reproducible A4 PDF forensic reports.',
@@ -258,8 +253,7 @@ export default function HomePage() {
             <div className="eyebrow mb-3">Workspace</div>
             <h2 className="section-title">Everything in two focused tools</h2>
             <p className="section-subtitle">
-              Real server-side inference with transparent limitations, live history, dashboard
-              analytics, and printable PDF reports.
+              Preview the tools below. Sign in to check your own recordings and save reports.
             </p>
           </div>
 
@@ -273,11 +267,12 @@ export default function HomePage() {
               >
                 <div>
                   <div className="flex items-center justify-between gap-3 mb-4">
-                    <feature.icon className="h-5 w-5 text-[var(--vg-ink-accent)]" />
+                    <span className="text-sm text-[var(--vg-sub)]">0{idx + 1}</span>
                     <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[var(--vg-muted)]">
                       {feature.tag}
                     </span>
                   </div>
+                  <ToolPreview path={feature.path} />
                   <h3 className="font-display text-xl sm:text-2xl font-bold tracking-tight text-[var(--vg-fg)] mb-2">
                     {feature.title}
                   </h3>
