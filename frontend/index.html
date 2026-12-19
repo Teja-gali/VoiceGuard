@@ -21,7 +21,7 @@
       #vg-intro {
         position: fixed; inset: 0; margin: 0; padding: 0; border: 0;
         width: 100%; max-width: none; height: 100%; max-height: none;
-        background: rgba(6,7,8,.92); color: #fbf8f1; overflow: hidden;
+        background: rgba(6,7,8,.92); color: #fbf8f1; overflow: hidden; cursor: pointer; touch-action: manipulation;
         --ink: #85f6cb; font-family: Inter, sans-serif;
       }
       #vg-intro[open] { display: grid; place-items: center }
@@ -70,7 +70,7 @@
         <small>Welcome to</small>
         <strong>VoiceGuard</strong>
       </div>
-      <button type="button">Skip intro →</button>
+      <button type="button">Tap anywhere to skip →</button>
     </dialog>
     <script>
       (() => {
@@ -95,9 +95,9 @@
         }
         intro.showModal();
         const close = () => intro.close();
-        const slide = setTimeout(() => intro.classList.add('leaving'), 2000);
-        const finish = setTimeout(close, 2430);
-        intro.querySelector('button').onclick = close;
+        const slide = setTimeout(() => intro.classList.add('leaving'), 5000);
+        const finish = setTimeout(close, 5430);
+        intro.addEventListener('click', close);
         window.addEventListener('pagehide', close, { once: true });
         intro.onclose = () => {
           clearTimeout(slide);
