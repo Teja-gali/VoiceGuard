@@ -35,13 +35,13 @@ export const WaveformVisualizer = ({ waveform, className = '' }) => {
 
     const gradient = ctx.createLinearGradient(0, 0, 0, height);
     if (isAuthenticatedTheme) {
-      gradient.addColorStop(0, '#fb923c');
-      gradient.addColorStop(0.5, '#f97316');
-      gradient.addColorStop(1, '#ea580c');
+      gradient.addColorStop(0, '#ffd98a');
+      gradient.addColorStop(0.5, '#ffb231');
+      gradient.addColorStop(1, '#c2660c');
     } else {
-      gradient.addColorStop(0, '#34d399');
-      gradient.addColorStop(0.5, '#10b981');
-      gradient.addColorStop(1, '#059669');
+      gradient.addColorStop(0, '#c8ffe4');
+      gradient.addColorStop(0.5, '#85f7be');
+      gradient.addColorStop(1, '#056644');
     }
     ctx.fillStyle = gradient;
 
@@ -83,15 +83,15 @@ export const SpectrogramVisualizer = ({ spectrum, className = '' }) => {
 
     const gradient = ctx.createLinearGradient(0, height, 0, 0);
     if (isAuthenticatedTheme) {
-      gradient.addColorStop(0, '#c2410c');
-      gradient.addColorStop(0.4, '#f97316');
-      gradient.addColorStop(0.8, '#fb923c');
-      gradient.addColorStop(1, '#fed7aa');
+      gradient.addColorStop(0, '#974600');
+      gradient.addColorStop(0.45, '#e99419');
+      gradient.addColorStop(0.85, '#ffb231');
+      gradient.addColorStop(1, '#ffe4a8');
     } else {
-      gradient.addColorStop(0, '#047857');
-      gradient.addColorStop(0.4, '#10b981');
-      gradient.addColorStop(0.8, '#34d399');
-      gradient.addColorStop(1, '#67e8f9');
+      gradient.addColorStop(0, '#056644');
+      gradient.addColorStop(0.45, '#10b981');
+      gradient.addColorStop(0.85, '#85f7be');
+      gradient.addColorStop(1, '#d1fae5');
     }
 
     ctx.fillStyle = gradient;

@@ -45,7 +45,7 @@ export async function authorizedBackendFetch(
       }
     }
   } catch (err) {
-    throw new DetectionApiError(`Backend unavailable at ${baseUrl}.`, {
+    throw new DetectionApiError(`Backend unavailable at ${baseUrl || '/api (Vite dev proxy)'}.`, {
       status: 0,
       detail: err?.message,
     });

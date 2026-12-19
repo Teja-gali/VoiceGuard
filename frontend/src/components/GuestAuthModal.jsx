@@ -5,8 +5,8 @@ import { Shield, UserPlus, LogIn, X } from 'lucide-react';
 import { sanitizeRedirectPath, savePendingAuthRedirect } from '../utils/redirectSafety';
 
 /**
- * Glassmorphism Guest Authentication Modal (always styled in Guest Emerald Green).
- * Shown when unauthenticated guests click any restricted analysis tool or feature.
+ * Restrained Face-of-Sound authentication modal shown when guests select a
+ * protected analysis tool or workspace route.
  */
 export default function GuestAuthModal({
   isOpen,
@@ -53,7 +53,7 @@ export default function GuestAuthModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.22 }}
+          transition={{ duration: 0.2 }}
           onClick={onClose}
           className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-black/75 backdrop-blur-md"
         >
@@ -64,17 +64,16 @@ export default function GuestAuthModal({
             aria-labelledby="guest-auth-modal-heading"
             aria-describedby="guest-auth-modal-desc"
             data-testid="guest-auth-modal"
-            initial={{ opacity: 0, scale: 0.94, y: 16 }}
+            initial={{ opacity: 0, scale: 0.95, y: 12 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.94, y: 16 }}
-            transition={{ duration: 0.24, ease: [0.22, 1, 0.36, 1] }}
+            exit={{ opacity: 0, scale: 0.95, y: 12 }}
+            transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
             onClick={(e) => e.stopPropagation()}
-            className="relative w-full max-w-md rounded-3xl p-6 sm:p-8 text-white shadow-2xl border border-emerald-400/40"
+            className="relative w-full max-w-md rounded-2xl p-6 sm:p-8 shadow-2xl border"
             style={{
-              background:
-                'linear-gradient(155deg, rgba(6, 48, 36, 0.94) 0%, rgba(4, 24, 18, 0.96) 100%)',
-              boxShadow:
-                '0 20px 60px rgba(0, 0, 0, 0.65), 0 0 36px rgba(16, 185, 129, 0.28)',
+              backgroundColor: 'var(--vg-bg)',
+              color: 'var(--vg-fg)',
+              borderColor: 'var(--vg-line)',
             }}
           >
             <button
@@ -82,26 +81,34 @@ export default function GuestAuthModal({
               type="button"
               onClick={onClose}
               aria-label="Close authentication prompt"
-              className="absolute top-4 right-4 h-11 w-11 rounded-full flex items-center justify-center text-white/80 hover:text-white hover:bg-emerald-500/20 border border-emerald-400/25 transition"
+              className="absolute top-4 right-4 h-10 w-10 rounded-full flex items-center justify-center text-[var(--vg-sub)] hover:text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] transition"
             >
               <X className="h-5 w-5" />
             </button>
 
             <div className="flex flex-col items-center text-center pt-2">
-              <div className="h-14 w-14 rounded-2xl bg-emerald-500/20 border border-emerald-400/45 flex items-center justify-center mb-5 shadow-[0_0_24px_rgba(16,185,129,0.35)]">
-                <Shield className="h-7 w-7 text-emerald-300" />
+              <div
+                className="h-12 w-12 rounded-xl border flex items-center justify-center mb-5"
+                style={{
+                  borderColor: 'var(--vg-line)',
+                  backgroundColor: 'var(--vg-subtle-bg)',
+                }}
+              >
+                <Shield className="h-6 w-6 text-[var(--vg-ink-accent)]" />
               </div>
 
               <h2
                 id="guest-auth-modal-heading"
-                className="font-display text-2xl sm:text-3xl font-bold text-white mb-3 pr-2"
+                className="font-display text-2xl sm:text-[28px] font-bold tracking-tight mb-3"
+                style={{ color: 'var(--vg-fg)' }}
               >
                 Unlock the Power of VoiceGuard
               </h2>
 
               <p
                 id="guest-auth-modal-desc"
-                className="text-sm sm:text-base text-white/85 leading-relaxed mb-7"
+                className="text-sm sm:text-[15px] leading-relaxed mb-7"
+                style={{ color: 'var(--vg-sub)' }}
               >
                 Create your free account to analyze voices, verify speakers and access detailed
                 AI-powered insights.
@@ -111,30 +118,20 @@ export default function GuestAuthModal({
                 <button
                   type="button"
                   onClick={() => handleNavigateAuth('/register')}
-                  className="w-full min-h-[48px] px-6 py-3 rounded-xl font-semibold text-white flex items-center justify-center gap-2 transition hover:-translate-y-0.5 active:scale-[0.98]"
-                  style={{
-                    background:
-                      'linear-gradient(135deg, #10b981 0%, #059669 55%, #34d399 100%)',
-                    boxShadow: '0 8px 24px rgba(16, 185, 129, 0.35)',
-                  }}
+                  className="btn-primary w-full min-h-[48px] text-[15px]"
                 >
                   <UserPlus className="h-4 w-4" />
                   Create Free Account
                 </button>
-
                 <button
                   type="button"
                   onClick={() => handleNavigateAuth('/login')}
-                  className="w-full min-h-[48px] px-6 py-3 rounded-xl font-semibold text-white border border-emerald-400/45 bg-emerald-950/50 hover:bg-emerald-800/40 flex items-center justify-center gap-2 transition active:scale-[0.98]"
+                  className="btn-secondary w-full min-h-[48px] text-[15px]"
                 >
                   <LogIn className="h-4 w-4" />
                   Sign In
                 </button>
               </div>
-
-              <p className="mt-6 pt-4 w-full border-t border-emerald-400/20 text-xs font-medium tracking-wide text-emerald-200/90">
-                Your voice. Your privacy. Your security.
-              </p>
             </div>
           </motion.div>
         </motion.div>

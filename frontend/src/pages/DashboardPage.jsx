@@ -1,6 +1,5 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
-import { motion } from 'framer-motion';
 import {
   BarChart,
   Bar,
@@ -11,37 +10,96 @@ import {
   PieChart,
   Pie,
   Cell,
-  Legend,
+  LabelList,
+  CartesianGrid,
 } from 'recharts';
 import {
   Activity,
-  AlertTriangle,
-  BarChart3,
-  Clock,
+  ArrowRight,
+  ChevronDown,
   FileText,
   Layers,
-  LayoutDashboard,
+  Play,
+  Plus,
   RefreshCw,
-  Shield,
   Star,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useTheme } from '../context/ThemeContext';
 import { getWorkspaceDashboard } from '../services/workspaceApi';
 import { formatFileSize } from '../utils';
-import { resolveDisplayUsername } from './HomePage';
+import { resolveGreetingNames } from '../utils/displayName';
+import ListeningRoomHeader from '../components/ListeningRoomHeader';
+import ListeningErrorState from '../components/ListeningErrorState';
+
+function formatFriendlyTime(iso) {
+  if (!iso) return '—';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return '—';
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startDt = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+  const timeStr = dt.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  if (startDt === startToday) return `Today, ${timeStr}`;
+  if (startDt === startToday - 86400000) return `Yesterday, ${timeStr}`;
+  return `${dt.toLocaleDateString([], { month: 'short', day: 'numeric' })}, ${timeStr}`;
+}
+
+function formatShortDayLabel(dateKey) {
+  if (!dateKey) return '';
+  const dt = new Date(`${dateKey}T00:00:00`);
+  if (Number.isNaN(dt.getTime())) return dateKey;
+  return dt.toLocaleDateString([], { weekday: 'short' });
+}
+
+function formatFeatureLabel(item) {
+  const cat = String(item?.analysis_category || item?.analysis_type || '').toLowerCase();
+  if (cat.includes('combined')) return 'Combined Analysis';
+  if (cat.includes('comparison') || cat.includes('speaker')) return 'Audio Comparison';
+  return 'Quick Analysis';
+}
+
+function classifyResultPill(rawResult) {
+  const res = String(rawResult || '').toLowerCase();
+  if (res === 'genuine' || res === 'bonafide' || res === 'same_speaker' || res === 'low_apparent_risk' || res === 'genuine_match') {
+    return { label: res === 'same_speaker' ? 'Same speaker' : 'Likely genuine', cls: 'vg-pill-genuine' };
+  }
+  if (res.includes('spoof') || res.includes('synthetic') || res.includes('cloning')) {
+    return { label: res.includes('cloning') ? 'Possible cloning' : 'Suspected AI', cls: 'vg-pill-spoof' };
+  }
+  if (res === 'different_speaker' || res === 'speaker_mismatch' || res === 'genuine_different') {
+    return { label: 'Different speakers', cls: 'vg-pill-warn' };
+  }
+  if (res.includes('inconclusive') || res.includes('unreliable') || res.includes('untrusted')) {
+    return { label: 'Inconclusive', cls: 'vg-pill-warn' };
+  }
+  return { label: rawResult ? String(rawResult).replace(/_/g, ' ') : 'Recorded', cls: 'vg-pill-neutral' };
+}
+
+function MiniWaveIcon() {
+  return (
+    <svg width="42" height="16" viewBox="0 0 42 16" fill="none" aria-hidden="true" className="hidden sm:block flex-shrink-0 opacity-65">
+      {[2, 6, 10, 14, 18, 22, 26, 30, 34, 38].map((x, idx) => {
+        const h = [4, 9, 13, 7, 15, 10, 13, 6, 9, 4][idx];
+        const y = (16 - h) / 2;
+        return <rect key={x} x={x} y={y} width="2" height={h} rx="1" fill="currentColor" />;
+      })}
+    </svg>
+  );
+}
 
 export default function DashboardPage() {
   const { user, profile, session, accessToken } = useAuth();
-  const { isAuthenticatedTheme } = useTheme();
-  const displayUsername = resolveDisplayUsername(user, profile, session);
+  const { isDark, isAuthenticatedTheme } = useTheme();
+  const greeting = resolveGreetingNames(user, profile, session);
 
-  const [rangePreset, setRangePreset] = useState('all'); // all | today | 7d | 30d | custom
+  const [rangePreset, setRangePreset] = useState('7d');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState('');
+  const [logOpen, setLogOpen] = useState(false);
 
   const loadDashboard = useCallback(async () => {
     if (!accessToken) {
@@ -72,328 +130,436 @@ export default function DashboardPage() {
     loadDashboard();
   }, [loadDashboard]);
 
-  const brandMain = isAuthenticatedTheme ? '#F97316' : '#10B981';
-  const brandAlt = isAuthenticatedTheme ? '#FB923C' : '#34D399';
-  const pieData = stats
-    ? [
-        { name: 'Likely Genuine (Model Pred.)', value: stats.likely_genuine_count, color: brandMain },
-        { name: 'Suspected AI (Model Pred.)', value: stats.suspected_ai_count, color: '#EF4444' },
-        { name: 'Inconclusive / Caution', value: stats.inconclusive_count, color: '#F59E0B' },
-      ].filter((d) => d.value > 0)
-    : [];
+  const accentPrimary = isAuthenticatedTheme
+    ? isDark ? '#ffb231' : '#974600'
+    : isDark ? '#85f7be' : '#056644';
+  const accentSoft = isAuthenticatedTheme
+    ? isDark ? '#f2bc82' : '#d4822a'
+    : isDark ? '#4db88a' : '#2f8a69';
+  const accentDeep = isAuthenticatedTheme
+    ? isDark ? '#8d5e1b' : '#5e3c11'
+    : isDark ? '#25614a' : '#134031';
+
+  const dailyChartData = useMemo(() => {
+    if (!stats?.usage_by_date?.length) return [];
+    return stats.usage_by_date.map((row) => {
+      const quick = Number(row.quick_analysis || 0);
+      const comp = Number(row.audio_comparison || 0);
+      const comb = Number(row.combined_analysis || 0);
+      const total = quick + comp + comb;
+      return {
+        date: row.date,
+        label: rangePreset === '7d' ? formatShortDayLabel(row.date) : row.date.slice(5),
+        total,
+        quick_analysis: quick,
+        audio_comparison: comp,
+        combined_analysis: comb,
+      };
+    });
+  }, [stats?.usage_by_date, rangePreset]);
+
+  const breakdownRows = useMemo(() => {
+    if (!stats) return [];
+    return [
+      { name: 'Likely genuine', value: Number(stats.likely_genuine_count || 0), color: accentPrimary },
+      { name: 'Suspected AI', value: Number(stats.suspected_ai_count || 0), color: accentSoft },
+      { name: 'Inconclusive', value: Number(stats.inconclusive_count || 0), color: accentDeep },
+    ];
+  }, [stats, accentPrimary, accentSoft, accentDeep]);
+
+  const pieSlices = useMemo(() => breakdownRows.filter((d) => d.value > 0), [breakdownRows]);
+
+  const axisColor = isDark ? '#989897' : '#68635c';
+  const gridColor = isDark ? 'rgba(251, 248, 241, 0.08)' : 'rgba(23, 23, 23, 0.08)';
+  const tooltipStyle = {
+    backgroundColor: isDark ? '#111214' : '#fcf8f1',
+    borderColor: isDark ? '#414143' : '#ccc6bf',
+    color: isDark ? '#fbf8f1' : '#171717',
+    borderRadius: '10px',
+    fontSize: '12px',
+  };
+
+  const rangeLabelOptions = [
+    { id: '7d', label: 'Last 7 days' },
+    { id: '30d', label: 'Last 30 days' },
+    { id: 'today', label: 'Today' },
+    { id: 'all', label: 'All time' },
+    { id: 'custom', label: 'Custom range' },
+  ];
+
+  const headerActions = (
+    <div className="flex flex-wrap items-center gap-2.5">
+      <select
+        value={rangePreset}
+        onChange={(e) => setRangePreset(e.target.value)}
+        aria-label="Dashboard timeframe"
+        data-testid="dash-range-select"
+        className="vg-lr-select"
+      >
+        {rangeLabelOptions.map((opt) => (
+          <option key={opt.id} value={opt.id}>
+            {opt.label}
+          </option>
+        ))}
+      </select>
+      <button
+        type="button"
+        onClick={loadDashboard}
+        disabled={loading}
+        aria-label="Refresh dashboard"
+        className="btn-secondary px-3 py-2 min-h-[40px]"
+      >
+        <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+      </button>
+      <Link to="/quick-analysis" className="btn-primary py-2 px-4 min-h-[40px] text-xs sm:text-sm">
+        <Plus className="h-4 w-4" />
+        New analysis
+      </Link>
+    </div>
+  );
 
   return (
-    <div className="vg-page-bg text-white pt-24 pb-20">
-      <main className="page-shell relative z-10 max-w-6xl mx-auto space-y-6">
-        {/* Header & Range Selector */}
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="light-band-glass p-6 sm:p-8"
-        >
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-            <div>
-              <div className="eyebrow mb-3">Real Account Analytics</div>
-              <h1 className="font-display text-3xl sm:text-5xl font-black text-white mb-2 flex items-center gap-3">
-                <LayoutDashboard className="h-8 w-8 text-brand-300" />
-                {displayUsername}&apos;s Dashboard
-              </h1>
-              <p className="text-white/80 text-sm sm:text-base max-w-2xl">
-                Live usage, model prediction distributions, saved report counts, and workspace
-                activity computed strictly from your verified database records.
-              </p>
-            </div>
+    <div className="vg-page-bg pt-20 pb-20">
+      <main className="page-shell relative z-10 max-w-[1200px] mx-auto space-y-6">
+        <ListeningRoomHeader
+          lead={greeting.hasRealName ? 'Welcome,' : 'Your'}
+          accent={greeting.hasRealName ? greeting.firstWord : 'dashboard'}
+          actions={headerActions}
+        />
 
-            <div className="flex flex-wrap items-center gap-2">
-              {[
-                { id: 'all', label: 'All Time' },
-                { id: 'today', label: 'Today' },
-                { id: '7d', label: 'Last 7 Days' },
-                { id: '30d', label: 'Last 30 Days' },
-                { id: 'custom', label: 'Custom' },
-              ].map((p) => (
-                <button
-                  key={p.id}
-                  type="button"
-                  onClick={() => setRangePreset(p.id)}
-                  data-testid={`dash-range-${p.id}`}
-                  className={`px-3 py-2 rounded-xl text-xs font-semibold border transition ${
-                    rangePreset === p.id
-                      ? 'bg-brand-500 text-white border-brand-400'
-                      : 'bg-black/30 text-white/80 border-white/15 hover:bg-white/10'
-                  }`}
-                >
-                  {p.label}
-                </button>
-              ))}
-              <button
-                type="button"
-                onClick={loadDashboard}
-                disabled={loading}
-                className="btn-secondary py-2 px-3 text-xs"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-          </div>
-
-          {rangePreset === 'custom' && (
-            <div className="mt-4 pt-3 border-t border-white/15 flex flex-wrap gap-3 text-xs">
-              <label className="flex items-center gap-2">
-                From:
-                <input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => setCustomFrom(e.target.value)}
-                  className="input-field py-1.5 px-2.5 w-auto"
-                />
-              </label>
-              <label className="flex items-center gap-2">
-                To:
-                <input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => setCustomTo(e.target.value)}
-                  className="input-field py-1.5 px-2.5 w-auto"
-                />
-              </label>
-            </div>
-          )}
-        </motion.div>
-
-        {errorMsg && (
-          <div role="alert" className="glass-card p-4 border-red-400/40 bg-red-950/70 text-sm text-red-200 flex items-center gap-2">
-            <AlertTriangle className="h-5 w-5 text-red-400" />
-            <span>{errorMsg}</span>
+        {rangePreset === 'custom' && (
+          <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--vg-sub)] pb-2 border-b border-[var(--vg-line-soft)]">
+            <label className="flex items-center gap-2">
+              From
+              <input
+                type="date"
+                value={customFrom}
+                onChange={(e) => setCustomFrom(e.target.value)}
+                className="vg-lr-select py-1.5"
+              />
+            </label>
+            <label className="flex items-center gap-2">
+              To
+              <input
+                type="date"
+                value={customTo}
+                onChange={(e) => setCustomTo(e.target.value)}
+                className="vg-lr-select py-1.5"
+              />
+            </label>
           </div>
         )}
 
-        {loading || !stats ? (
-          <div className="glass-card p-12 text-center">
-            <div className="h-10 w-10 mx-auto mb-3 rounded-full border-4 border-white/20 border-t-brand-400 animate-spin" />
-            <p className="text-sm text-white/75">Loading real workspace metrics...</p>
+        {/* Distinct state handling: Error (never show fake 0 KPIs), Loading, Unauth, Success */}
+        {errorMsg && (
+          <ListeningErrorState
+            title="Could not load dashboard metrics"
+            message={errorMsg}
+            onRetry={loadDashboard}
+            retrying={loading}
+            compact={Boolean(stats)}
+          />
+        )}
+
+        {loading && !stats ? (
+          <div className="py-20 text-center" data-testid="dashboard-loading">
+            <div
+              className="h-9 w-9 mx-auto mb-3 rounded-full border-2 border-[var(--vg-line)] animate-spin"
+              style={{ borderTopColor: accentPrimary }}
+            />
+            <p className="text-sm text-[var(--vg-sub)]">Loading your account metrics...</p>
           </div>
-        ) : (
+        ) : !stats && !errorMsg ? (
+          <div className="py-16 text-center border-b border-[var(--vg-line-soft)]">
+            <p className="text-sm text-[var(--vg-sub)] mb-4">
+              Sign in to view your personal analysis metrics.
+            </p>
+            <Link to="/login" className="btn-primary text-sm">Sign in</Link>
+          </div>
+        ) : stats ? (
           <>
-            {/* Overview Metrics Grid (Zero Double Counting) */}
-            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Total Analyses</div>
-                <div className="text-2xl sm:text-3xl font-black text-white mt-1">{stats.total_analyses}</div>
-              </div>
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Quick Voice Analyses</div>
-                <div className="text-2xl sm:text-3xl font-black text-brand-300 mt-1">{stats.quick_analyses_count}</div>
-              </div>
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Audio Comparisons</div>
-                <div className="text-2xl sm:text-3xl font-black text-white mt-1">{stats.audio_comparisons_count}</div>
-                <div className="text-[11px] text-white/55 mt-0.5">
-                  incl. {stats.combined_analysis_count} combined
+            {/* Horizontal hairline 3-column KPI strip matching dashboard.png */}
+            <section
+              aria-label="Workspace totals"
+              className="grid grid-cols-1 sm:grid-cols-3 border-b border-[var(--vg-line-soft)] sm:divide-x divide-y sm:divide-y-0 divide-[var(--vg-line-soft)]"
+            >
+              <div className="flex items-center gap-4 py-5 sm:py-6 sm:pr-6">
+                <Activity className="h-7 w-7 flex-shrink-0" style={{ color: accentPrimary }} />
+                <div>
+                  <div className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--vg-fg)] leading-none">
+                    {stats.total_analyses}
+                  </div>
+                  <div className="text-xs sm:text-sm text-[var(--vg-sub)] mt-1">Analyses</div>
                 </div>
-              </div>
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Likely Genuine Pred.</div>
-                <div className="text-2xl sm:text-3xl font-black text-brand-300 mt-1">{stats.likely_genuine_count}</div>
-              </div>
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Suspected AI Pred.</div>
-                <div className="text-2xl sm:text-3xl font-black text-red-300 mt-1">{stats.suspected_ai_count}</div>
               </div>
 
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Inconclusive Results</div>
-                <div className="text-2xl font-black text-amber-300 mt-1">{stats.inconclusive_count}</div>
-              </div>
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Saved Reports</div>
-                <div className="text-2xl font-black text-white mt-1">{stats.total_saved_reports}</div>
-              </div>
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Downloaded Reports</div>
-                <div className="text-2xl font-black text-brand-300 mt-1">{stats.total_downloaded_reports}</div>
-              </div>
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Favorite Reports</div>
-                <div className="text-2xl font-black text-amber-300 mt-1 flex items-center gap-1.5">
-                  <Star className="h-5 w-5 fill-amber-400 text-amber-400" />
-                  {stats.favorite_reports_count}
+              <div className="flex items-center gap-4 py-5 sm:py-6 sm:px-6">
+                <Layers className="h-7 w-7 flex-shrink-0" style={{ color: accentPrimary }} />
+                <div>
+                  <div className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--vg-fg)] leading-none">
+                    {stats.audio_comparisons_count}
+                  </div>
+                  <div className="text-xs sm:text-sm text-[var(--vg-sub)] mt-1">
+                    Comparisons
+                    {stats.combined_analysis_count > 0 && (
+                      <span className="text-[var(--vg-muted)]"> · {stats.combined_analysis_count} combined</span>
+                    )}
+                  </div>
                 </div>
               </div>
-              <div className="glass-card p-4">
-                <div className="text-xs text-white/70">Measured DB Storage</div>
-                <div className="text-2xl font-black text-white mt-1">
-                  {formatFileSize(stats.storage_usage_bytes || 0)}
-                </div>
-              </div>
-            </div>
 
-            {/* Charts Row */}
-            <div className="grid lg:grid-cols-2 gap-6">
-              <div className="glass-card p-6">
-                <h2 className="text-base font-bold text-white mb-1 flex items-center gap-2">
-                  <BarChart3 className="h-4 w-4 text-brand-300" />
-                  Feature Usage by Date
+              <div className="flex items-center gap-4 py-5 sm:py-6 sm:pl-6">
+                <FileText className="h-7 w-7 flex-shrink-0" style={{ color: accentPrimary }} />
+                <div>
+                  <div className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--vg-fg)] leading-none">
+                    {stats.total_saved_reports}
+                  </div>
+                  <div className="text-xs sm:text-sm text-[var(--vg-sub)] mt-1">Saved reports</div>
+                </div>
+              </div>
+            </section>
+
+            {/* Two-column charts row with vertical hairline divider */}
+            <section className="grid lg:grid-cols-[1.22fr_1fr] border-b border-[var(--vg-line-soft)] lg:divide-x divide-y lg:divide-y-0 divide-[var(--vg-line-soft)]">
+              <div className="py-6 lg:pr-8 min-w-0">
+                <h2 className="font-display text-lg font-bold text-[var(--vg-fg)] mb-4">
+                  Daily analyses
                 </h2>
-                <p className="text-xs text-white/60 mb-4">
-                  Counts Quick Analysis, Identity-Only Comparison, and Combined Analysis cleanly without double-counting.
-                </p>
-                {stats.usage_by_date.length === 0 ? (
-                  <div className="h-56 flex items-center justify-center text-sm text-white/60 border border-dashed border-white/15 rounded-xl">
+                {dailyChartData.length === 0 ? (
+                  <div className="h-56 flex flex-col items-center justify-center text-center text-sm text-[var(--vg-muted)] border border-dashed border-[var(--vg-line)] rounded-xl px-4">
                     No analyses recorded in this timeframe yet.
                   </div>
                 ) : (
-                  <div className="h-64 w-full">
+                  <div className="h-60 w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <BarChart data={stats.usage_by_date}>
-                        <XAxis dataKey="date" stroke="#cbd5e1" fontSize={11} />
-                        <YAxis allowDecimals={false} stroke="#cbd5e1" fontSize={11} />
-                        <Tooltip contentStyle={{ backgroundColor: '#111827', borderColor: '#374151', color: '#fff' }} />
-                        <Legend wrapperStyle={{ fontSize: '11px' }} />
-                        <Bar dataKey="quick_analysis" name="Quick Analysis" stackId="a" fill={brandMain} />
-                        <Bar dataKey="audio_comparison" name="Comparison (ECAPA)" stackId="a" fill="#38BDF8" />
-                        <Bar dataKey="combined_analysis" name="Combined Analysis" stackId="a" fill={brandAlt} />
+                      <BarChart data={dailyChartData} margin={{ top: 20, right: 8, left: -24, bottom: 0 }}>
+                        <CartesianGrid vertical={false} stroke={gridColor} />
+                        <XAxis dataKey="label" stroke={axisColor} tickLine={false} axisLine={{ stroke: gridColor }} fontSize={12} />
+                        <YAxis allowDecimals={false} stroke={axisColor} tickLine={false} axisLine={false} fontSize={11} />
+                        <Tooltip
+                          cursor={{ fill: isDark ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.04)' }}
+                          contentStyle={tooltipStyle}
+                          formatter={(val, name) => {
+                            if (name === 'total') return [val, 'Total analyses'];
+                            return [val, name];
+                          }}
+                          labelFormatter={(lbl, payload) => payload?.[0]?.payload?.date || lbl}
+                        />
+                        <Bar dataKey="total" name="total" fill={accentPrimary} radius={[4, 4, 0, 0]} maxBarSize={44} isAnimationActive={false}>
+                          <LabelList dataKey="total" position="top" fill={isDark ? '#fbf8f1' : '#171717'} fontSize={12} fontWeight={600} />
+                        </Bar>
                       </BarChart>
                     </ResponsiveContainer>
                   </div>
                 )}
               </div>
 
-              <div className="glass-card p-6">
-                <h2 className="text-base font-bold text-white mb-1 flex items-center gap-2">
-                  <Activity className="h-4 w-4 text-brand-300" />
-                  Model Prediction Distribution
+              <div className="py-6 lg:pl-8 min-w-0">
+                <h2 className="font-display text-lg font-bold text-[var(--vg-fg)] mb-4">
+                  Result breakdown
                 </h2>
-                <p className="text-xs text-white/60 mb-4">
-                  Model outputs (not verified ground truth). Real-world accuracy depends on recording conditions.
-                </p>
-                {pieData.length === 0 ? (
-                  <div className="h-56 flex items-center justify-center text-sm text-white/60 border border-dashed border-white/15 rounded-xl">
-                    Run your first analysis to populate distribution metrics.
+                {pieSlices.length === 0 ? (
+                  <div className="h-56 flex items-center justify-center text-sm text-[var(--vg-muted)] border border-dashed border-[var(--vg-line)] rounded-xl px-4 text-center">
+                    Run an analysis to see result distribution.
                   </div>
                 ) : (
-                  <div className="h-64 w-full">
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={pieData}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="50%"
-                          outerRadius={82}
-                          label
-                        >
-                          {pieData.map((entry) => (
-                            <Cell key={entry.name} fill={entry.color} />
-                          ))}
-                        </Pie>
-                        <Tooltip contentStyle={{ backgroundColor: '#111827', borderColor: '#374151', color: '#fff' }} />
-                        <Legend wrapperStyle={{ fontSize: '11px' }} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                  </div>
-                )}
-              </div>
-            </div>
+                  <div className="flex flex-col sm:flex-row items-center gap-6">
+                    <div className="relative h-52 w-52 flex-shrink-0">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={pieSlices}
+                            dataKey="value"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius={60}
+                            outerRadius={88}
+                            startAngle={90}
+                            endAngle={-270}
+                            stroke="none"
+                            paddingAngle={1}
+                            isAnimationActive={false}
+                          >
+                            {pieSlices.map((entry) => (
+                              <Cell key={entry.name} fill={entry.color} />
+                            ))}
+                          </Pie>
+                          <Tooltip contentStyle={tooltipStyle} />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
+                        <span className="font-display text-3xl font-bold text-[var(--vg-fg)] leading-none">
+                          {stats.total_analyses}
+                        </span>
+                        <span className="text-xs text-[var(--vg-sub)] mt-1">Analyses</span>
+                      </div>
+                    </div>
 
-            {/* Metadata + Recent Analyses + Recent Reports + Recent Activity */}
-            <div className="grid lg:grid-cols-3 gap-6">
-              {/* Account Workspace Meta & Recent Analyses */}
-              <div className="glass-card p-6 space-y-4">
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <Layers className="h-4 w-4 text-brand-300" />
-                  Account &amp; Recent Analyses
-                </h2>
-                <div className="text-xs space-y-1.5 text-white/75 p-3 rounded-xl bg-black/25 border border-white/10">
-                  <div>Most Used Tool: <strong className="text-white">{stats.most_used_feature || 'None yet'}</strong></div>
-                  <div>Account Created: <strong className="text-white">{stats.account_created_at ? new Date(stats.account_created_at).toLocaleDateString() : 'N/A'}</strong></div>
-                  <div>Last Activity: <strong className="text-white">{stats.last_activity_at ? new Date(stats.last_activity_at).toLocaleString() : 'None yet'}</strong></div>
-                </div>
-
-                {stats.recent_analyses.length === 0 ? (
-                  <p className="text-xs text-white/60">No recent analyses yet.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {stats.recent_analyses.map((a) => (
-                      <Link
-                        key={a.id}
-                        to={`/results/${a.id}`}
-                        className="block p-3 rounded-xl bg-black/25 border border-white/10 hover:border-brand-400/40 transition"
-                      >
-                        <div className="text-xs font-semibold text-white truncate">{a.title}</div>
-                        <div className="text-[11px] text-white/60 flex justify-between mt-0.5">
-                          <span className="uppercase">{a.analysis_result}</span>
-                          <span>{a.created_at ? new Date(a.created_at).toLocaleDateString() : ''}</span>
+                    <div className="w-full flex-1 divide-y divide-[var(--vg-line-soft)]">
+                      {breakdownRows.map((row) => (
+                        <div key={row.name} className="flex items-center justify-between gap-3 py-3 text-sm">
+                          <span className="flex items-center gap-2.5 text-[var(--vg-fg)]">
+                            <span
+                              className="h-3 w-3 rounded-[3px] flex-shrink-0"
+                              style={{ backgroundColor: row.color }}
+                              aria-hidden="true"
+                            />
+                            {row.name}
+                          </span>
+                          <span className="font-semibold tabular-nums text-[var(--vg-fg)]">{row.value}</span>
                         </div>
-                      </Link>
-                    ))}
+                      ))}
+                    </div>
                   </div>
                 )}
               </div>
+            </section>
 
-              {/* Recent Reports */}
-              <div className="glass-card p-6 space-y-4">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-base font-bold text-white flex items-center gap-2">
-                    <FileText className="h-4 w-4 text-brand-300" />
-                    Recent Reports
-                  </h2>
-                  <Link to="/reports" className="text-xs text-brand-300 hover:underline">
-                    View All
-                  </Link>
+            {/* Recent Activity hairline table matching dashboard.png */}
+            <section className="space-y-2">
+              <div className="flex items-center justify-between gap-3 pb-2">
+                <h2 className="font-display text-lg font-bold text-[var(--vg-fg)]">Recent activity</h2>
+                <Link
+                  to="/history"
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold hover:opacity-80 transition"
+                  style={{ color: accentPrimary }}
+                >
+                  View history <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              {stats.recent_analyses.length === 0 ? (
+                <div className="py-10 text-center text-sm text-[var(--vg-muted)] border-y border-[var(--vg-line-soft)]">
+                  No recent analyses yet. Run Quick Voice Analysis to get started.
                 </div>
-                {stats.recent_reports.length === 0 ? (
-                  <p className="text-xs text-white/60">No saved PDF reports yet.</p>
-                ) : (
-                  <div className="space-y-2">
-                    {stats.recent_reports.map((r) => (
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-left border-collapse min-w-[540px]">
+                    <thead>
+                      <tr className="border-b border-[var(--vg-line-soft)] text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--vg-muted)]">
+                        <th className="py-2.5 pr-4">Recording</th>
+                        <th className="py-2.5 px-4">Feature</th>
+                        <th className="py-2.5 px-4">Status</th>
+                        <th className="py-2.5 pl-4 text-right">Time</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[var(--vg-line-soft)] text-sm">
+                      {stats.recent_analyses.map((a) => {
+                        const pill = classifyResultPill(a.analysis_result);
+                        return (
+                          <tr
+                            key={a.id}
+                            className="hover:bg-[var(--vg-subtle-bg)] transition-colors"
+                          >
+                            <td className="py-3.5 pr-4">
+                              <Link
+                                to={`/results/${a.id}`}
+                                className="flex items-center gap-3 text-[var(--vg-fg)] hover:opacity-85 min-w-0"
+                              >
+                                <span
+                                  className="h-7 w-7 rounded-md border flex items-center justify-center flex-shrink-0"
+                                  style={{ borderColor: accentPrimary, color: accentPrimary }}
+                                >
+                                  <Play className="h-3.5 w-3.5 fill-current" />
+                                </span>
+                                <span className="text-[var(--vg-muted)]"><MiniWaveIcon /></span>
+                                <span className="font-medium truncate max-w-[260px] sm:max-w-sm">
+                                  {a.title || 'Voice analysis'}
+                                </span>
+                              </Link>
+                            </td>
+                            <td className="py-3.5 px-4 text-[var(--vg-sub)] whitespace-nowrap">
+                              {formatFeatureLabel(a)}
+                            </td>
+                            <td className="py-3.5 px-4 whitespace-nowrap">
+                              <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium ${pill.cls}`}>
+                                {pill.label}
+                              </span>
+                            </td>
+                            <td className="py-3.5 pl-4 text-right text-[var(--vg-sub)] whitespace-nowrap">
+                              {formatFriendlyTime(a.created_at)}
+                            </td>
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </section>
+
+            {/* Discreet account metadata + recent reports + expandable audit log */}
+            <section className="pt-4 border-t border-[var(--vg-line-soft)] space-y-5">
+              <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--vg-muted)]">
+                <span>Downloads: <strong className="text-[var(--vg-fg)]">{stats.total_downloaded_reports}</strong></span>
+                <span className="inline-flex items-center gap-1">
+                  Favorites: <Star className="h-3 w-3 text-amber-400 fill-amber-400" />
+                  <strong className="text-[var(--vg-fg)]">{stats.favorite_reports_count}</strong>
+                </span>
+                <span>Snapshot storage: <strong className="text-[var(--vg-fg)]">{formatFileSize(stats.storage_usage_bytes || 0)}</strong></span>
+                {stats.most_used_feature && (
+                  <span>Most used: <strong className="text-[var(--vg-fg)]">{stats.most_used_feature}</strong></span>
+                )}
+                {stats.last_activity_at && (
+                  <span>Last activity: <strong className="text-[var(--vg-fg)]">{formatFriendlyTime(stats.last_activity_at)}</strong></span>
+                )}
+              </div>
+
+              {stats.recent_reports?.length > 0 && (
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between text-sm">
+                    <h3 className="font-semibold text-[var(--vg-fg)]">Recent reports</h3>
+                    <Link to="/reports" className="text-xs font-medium hover:underline" style={{ color: accentPrimary }}>
+                      Open My Reports
+                    </Link>
+                  </div>
+                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-x-6 divide-y sm:divide-y-0 divide-[var(--vg-line-soft)]">
+                    {stats.recent_reports.slice(0, 6).map((r) => (
                       <Link
                         key={r.id}
                         to="/reports"
-                        className="block p-3 rounded-xl bg-black/25 border border-white/10 hover:border-brand-400/40 transition"
+                        className="flex items-center justify-between gap-2 py-2.5 border-b border-[var(--vg-line-soft)] text-xs hover:opacity-80 transition"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-white truncate">{r.title}</span>
-                          {r.is_favorite && <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-400 flex-shrink-0" />}
-                        </div>
-                        <div className="text-[11px] text-white/60 flex justify-between mt-0.5 font-mono">
-                          <span>{r.report_code}</span>
-                          <span>{r.download_count} dl</span>
-                        </div>
+                        <span className="truncate font-medium text-[var(--vg-fg)]">{r.title}</span>
+                        <span className="font-mono text-[var(--vg-muted)] flex-shrink-0">{r.report_code}</span>
                       </Link>
                     ))}
                   </div>
-                )}
-              </div>
+                </div>
+              )}
 
-              {/* Recent Workspace Activity */}
-              <div className="glass-card p-6 space-y-4">
-                <h2 className="text-base font-bold text-white flex items-center gap-2">
-                  <Clock className="h-4 w-4 text-brand-300" />
-                  Recent User Activity
-                </h2>
-                {stats.recent_activity.length === 0 ? (
-                  <p className="text-xs text-white/60">No recorded workspace activity yet.</p>
-                ) : (
-                  <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                    {stats.recent_activity.map((ev) => (
-                      <div key={ev.id} className="p-2.5 rounded-xl bg-black/25 border border-white/10 text-xs">
-                        <div className="flex items-center justify-between gap-2 text-[10px] uppercase tracking-wider text-brand-300 font-semibold">
-                          <span>{ev.event_type.replace(/_/g, ' ')}</span>
-                          <span className="text-white/50 normal-case font-normal">
-                            {ev.created_at ? new Date(ev.created_at).toLocaleString() : ''}
+              {stats.recent_activity?.length > 0 && (
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setLogOpen((o) => !o)}
+                    aria-expanded={logOpen}
+                    className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--vg-sub)] hover:text-[var(--vg-fg)] transition"
+                  >
+                    <span>Workspace activity log ({stats.recent_activity.length})</span>
+                    <ChevronDown className={`h-3.5 w-3.5 transition-transform ${logOpen ? 'rotate-180' : ''}`} />
+                  </button>
+                  {logOpen && (
+                    <div className="mt-3 divide-y divide-[var(--vg-line-soft)] border-y border-[var(--vg-line-soft)] max-h-64 overflow-y-auto">
+                      {stats.recent_activity.map((ev) => (
+                        <div key={ev.id} className="py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <span className="text-[var(--vg-fg)]">
+                            <span className="uppercase tracking-wider font-semibold mr-2" style={{ color: accentPrimary }}>
+                              {String(ev.event_type || '').replace(/_/g, ' ')}
+                            </span>
+                            {ev.summary}
                           </span>
+                          <span className="text-[var(--vg-muted)]">{formatFriendlyTime(ev.created_at)}</span>
                         </div>
-                        <div className="text-white/85 mt-0.5">{ev.summary}</div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </section>
           </>
-        )}
+        ) : null}
       </main>
     </div>
   );

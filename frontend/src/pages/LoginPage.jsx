@@ -215,16 +215,16 @@ export default function LoginPage() {
 
           <div className="mt-4 pt-4 border-t border-white/15 text-center">
             <Link
-              to="/quick-analysis"
+              to="/home"
               className="inline-flex items-center gap-1.5 text-xs font-medium text-white/80 hover:text-brand-300 transition"
             >
-              Continue as Guest without signing in <ArrowRight className="h-3.5 w-3.5" />
+              Back to VoiceGuard home <ArrowRight className="h-3.5 w-3.5" />
             </Link>
           </div>
         </div>
 
         <p className="mt-6 text-center text-xs text-white/75 light-band-glass px-4 py-2">
-          Guest analysis results are processed in real time and are not saved automatically.
+          Sign in is required to run voice analysis, comparisons, history, and PDF reports.
         </p>
       </motion.div>
     </div>

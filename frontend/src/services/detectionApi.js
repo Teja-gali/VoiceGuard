@@ -29,7 +29,7 @@ export function isHostedProductionOrigin() {
   return Boolean(import.meta.env.PROD);
 }
 
-export function getApiBaseUrl() {
+export function getConfiguredApiUrl() {
   const raw = (import.meta.env.VITE_API_BASE_URL || '').trim();
   if (raw) {
     return raw.replace(/\/+$/, '');
@@ -37,8 +37,17 @@ export function getApiBaseUrl() {
   return isHostedProductionOrigin() ? PRODUCTION_DEFAULT_API_URL : 'http://127.0.0.1:8000';
 }
 
+export function getApiBaseUrl() {
+  // Route development API calls through the same-origin Vite /api proxy
+  // so VITE_API_BASE_URL never bypasses the proxy or triggers browser CORS.
+  if (import.meta.env.DEV) {
+    return '';
+  }
+  return getConfiguredApiUrl();
+}
+
 export function isVercelBackendTarget() {
-  return getApiBaseUrl().toLowerCase().includes('.vercel.app');
+  return getConfiguredApiUrl().toLowerCase().includes('.vercel.app');
 }
 
 export function getUploadLimitInfo() {
@@ -306,7 +315,7 @@ export async function postMultipartAudio(
       );
     }
     throw new DetectionApiError(
-      `Backend unavailable at ${baseUrl}. Start the FastAPI server and try again.`,
+      `Backend unavailable at ${baseUrl || '/api (Vite dev proxy)'}. Try again shortly.`,
       { code: 'BACKEND_UNAVAILABLE' }
     );
   } finally {

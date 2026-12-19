@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { Shield, Github, Twitter, Linkedin } from 'lucide-react';
+import { Shield } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import BrandMark from './BrandMark';
 
@@ -7,132 +7,67 @@ export default function Footer() {
   const { isAuthenticated } = useAuth();
 
   return (
-    <footer className="relative z-10 border-t border-white/15 vg-header-bar text-white">
-      <div className="page-shell py-12">
-        <div className="grid gap-10 md:grid-cols-4">
-          <div className="md:col-span-2">
-            <div className="flex items-center gap-3">
-              <BrandMark className="h-9 w-9" />
-              <span className="font-logo text-2xl font-bold tracking-wider text-white">
+    <footer className="relative z-10 border-t border-[var(--vg-line)] bg-[var(--vg-bg)] text-[var(--vg-fg)]">
+      <div className="page-shell py-8">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="flex items-center gap-3 min-w-0">
+            <BrandMark className="h-7 w-7 flex-shrink-0" />
+            <div className="min-w-0">
+              <div className="font-logo text-sm font-bold tracking-[0.12em] text-[var(--vg-fg)]">
                 VOICEGUARD
-              </span>
-            </div>
-            <p className="mt-4 max-w-md text-sm leading-relaxed text-white/80">
-              AI-based voice deepfake detection and speaker verification. Trust every voice. Verify
-              every sound.
-            </p>
-            <div className="mt-6 flex gap-3">
-              <a
-                href="https://github.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="GitHub"
-                className="p-2.5 rounded-xl border border-white/20 text-white/80 hover:text-white hover:border-brand-400 transition"
-              >
-                <Github className="h-5 w-5" />
-              </a>
-              <a
-                href="https://twitter.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="Twitter"
-                className="p-2.5 rounded-xl border border-white/20 text-white/80 hover:text-white hover:border-brand-400 transition"
-              >
-                <Twitter className="h-5 w-5" />
-              </a>
-              <a
-                href="https://linkedin.com"
-                target="_blank"
-                rel="noopener noreferrer"
-                aria-label="LinkedIn"
-                className="p-2.5 rounded-xl border border-white/20 text-white/80 hover:text-white hover:border-brand-400 transition"
-              >
-                <Linkedin className="h-5 w-5" />
-              </a>
+              </div>
+              <p className="text-xs text-[var(--vg-sub)] mt-0.5">
+                Research prototype · Raw audio is never stored.
+              </p>
             </div>
           </div>
 
-          <div>
-            <h4 className="font-semibold text-white">Core Workspace</h4>
-            <ul className="mt-4 space-y-2 text-sm text-white/75">
-              <li>
-                <Link to="/quick-analysis" className="hover:text-white transition font-semibold text-brand-300">
-                  Quick Voice Analysis
+          <nav aria-label="Footer navigation" className="flex flex-wrap items-center gap-x-6 gap-y-2 text-sm text-[var(--vg-sub)]">
+            <Link to="/home#how-it-works" className="hover:text-[var(--vg-fg)] transition">
+              How it works
+            </Link>
+            <Link to="/dashboard" className="hover:text-[var(--vg-fg)] transition">
+              Dashboard
+            </Link>
+            {isAuthenticated ? (
+              <>
+                <Link to="/quick-analysis" className="hover:text-[var(--vg-fg)] transition">
+                  Quick Analysis
                 </Link>
-              </li>
-              <li>
-                <Link to="/audio-comparison" className="hover:text-white transition">
-                  Audio Comparison
+                <Link to="/audio-comparison" className="hover:text-[var(--vg-fg)] transition">
+                  Comparison
                 </Link>
-              </li>
-              <li>
-                <Link to="/dashboard" className="hover:text-white transition">
-                  Dashboard
+                <Link to="/history" className="hover:text-[var(--vg-fg)] transition">
+                  History
                 </Link>
-              </li>
-              <li>
-                <Link to="/history" className="hover:text-white transition">
-                  Analysis History
+                <Link to="/reports" className="hover:text-[var(--vg-fg)] transition">
+                  Reports
                 </Link>
-              </li>
-              <li>
-                <Link to="/reports" className="hover:text-white transition">
-                  My Reports
+                <Link to="/profile" className="hover:text-[var(--vg-fg)] transition">
+                  Profile
                 </Link>
-              </li>
-            </ul>
-          </div>
-
-          <div>
-            <h4 className="font-semibold text-white">Navigation</h4>
-            <ul className="mt-4 space-y-2 text-sm text-white/75">
-              <li>
-                <Link to="/about" className="hover:text-white transition">
+              </>
+            ) : (
+              <>
+                <Link to="/about" className="hover:text-[var(--vg-fg)] transition">
                   About
                 </Link>
-              </li>
-              <li>
-                <Link to="/contact" className="hover:text-white transition">
+                <Link to="/contact" className="hover:text-[var(--vg-fg)] transition">
                   Contact
                 </Link>
-              </li>
-              {isAuthenticated ? (
-                <>
-                  <li>
-                    <Link to="/profile" className="hover:text-white transition">
-                      Profile &amp; Settings
-                    </Link>
-                  </li>
-                  <li>
-                    <Link to="/reports" className="hover:text-white transition">
-                      Saved Reports
-                    </Link>
-                  </li>
-                </>
-              ) : (
-                <>
-                  <li>
-                    <Link to="/login" className="hover:text-white transition">
-                      Sign In
-                    </Link>
-                  </li>
-                  <li>
-                    <Link to="/register" className="hover:text-white transition">
-                      Create Account
-                    </Link>
-                  </li>
-                </>
-              )}
-            </ul>
-          </div>
+                <Link to="/login" className="hover:text-[var(--vg-fg)] transition">
+                  Sign in
+                </Link>
+              </>
+            )}
+          </nav>
         </div>
 
-        <div className="divider-glow mt-10" />
-
-        <div className="mt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-white/70">
-          <p>&copy; {new Date().getFullYear()} VoiceGuard. Academic Final-Year Research Prototype.</p>
-          <p className="flex items-center gap-2">
-            <Shield className="h-4 w-4 text-brand-400" /> Powered by AASIST &amp; ECAPA-TDNN
+        <div className="mt-6 pt-5 border-t border-[var(--vg-line)] flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[var(--vg-muted)]">
+          <p>&copy; {new Date().getFullYear()} VoiceGuard. Academic Research Prototype.</p>
+          <p className="flex items-center gap-1.5">
+            <Shield className="h-3.5 w-3.5 text-[var(--vg-ink-accent)]" />
+            AASIST &amp; ECAPA-TDNN
           </p>
         </div>
       </div>

@@ -32,7 +32,7 @@ async function _fetchProfileWithRefresh(url, accessToken, optionsBuilder) {
     }
   } catch (err) {
     throw new DetectionApiError(
-      `Backend unavailable while reaching ${baseUrl}. Check that the FastAPI server is running.`,
+      `Backend unavailable while reaching ${baseUrl || '/api (Vite dev proxy)'}.`,
       { status: 0, detail: err?.message }
     );
   }

@@ -4,8 +4,8 @@ import { AuthProvider } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
 import { AnimatePresence } from 'framer-motion';
 import MainLayout from './layouts/MainLayout';
-import WelcomeScreen from './components/WelcomeScreen';
 import AudioWaveBackground from './components/AudioWaveBackground';
+import FloatingThemeToggle from './components/FloatingThemeToggle';
 import ProtectedRoute from './components/ProtectedRoute';
 import HomePage from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
@@ -36,18 +36,21 @@ function ScrollToTop() {
 
 export default function App() {
   const location = useLocation();
-  const isWelcomeScreen = location.pathname === '/';
+  const isHeroHome = location.pathname === '/' || location.pathname === '/home';
+  const isStandaloneAuth =
+    location.pathname === '/login' ||
+    location.pathname === '/register' ||
+    location.pathname === '/forgot-password' ||
+    location.pathname === '/reset-password';
 
   return (
     <AuthProvider>
       <ThemeProvider>
         <ScrollToTop />
-        {!isWelcomeScreen && <AudioWaveBackground />}
+        {!isHeroHome && <AudioWaveBackground />}
+        {isStandaloneAuth && <FloatingThemeToggle />}
         <AnimatePresence mode="wait">
           <Routes location={location} key={location.pathname}>
-            {/* Welcome intro screen (always black intro) */}
-            <Route path="/" element={<WelcomeScreen />} />
-
             {/* Standalone auth routes */}
             <Route path="/login" element={<LoginPage />} />
             <Route path="/register" element={<RegisterPage />} />
@@ -59,8 +62,9 @@ export default function App() {
             <Route path="/analysis/easy" element={<Navigate to="/quick-analysis" replace />} />
             <Route path="/analysis/medium" element={<Navigate to="/quick-analysis" replace />} />
 
-            {/* Main website pages wrapped in Navbar + Footer layout */}
+            {/* Main website pages wrapped in Navbar + Footer layout (no mandatory splash on /) */}
             <Route element={<MainLayout />}>
+              <Route path="/" element={<HomePage />} />
               <Route path="/home" element={<HomePage />} />
               <Route path="/about" element={<AboutPage />} />
               <Route path="/contact" element={<ContactPage />} />
@@ -134,7 +138,7 @@ export default function App() {
               />
             </Route>
 
-            <Route path="*" element={<Navigate to="/home" replace />} />
+            <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </AnimatePresence>
       </ThemeProvider>

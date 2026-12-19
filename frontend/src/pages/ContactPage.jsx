@@ -4,9 +4,6 @@ import {
   Mail,
   MapPin,
   Phone,
-  Github,
-  Twitter,
-  Linkedin,
   Send,
   Shield,
   CheckCircle2,
@@ -74,28 +71,6 @@ export default function ContactPage() {
                       <h3 className="font-semibold text-white">{item.label}</h3>
                       <p className="text-white/75 text-sm break-words">{item.value}</p>
                     </div>
-                  </a>
-                ))}
-              </div>
-            </div>
-
-            <div className="glass-card p-6">
-              <h2 className="text-xl font-bold text-white mb-4">Channels</h2>
-              <div className="flex gap-3">
-                {[
-                  { icon: Github, href: 'https://github.com', label: 'GitHub' },
-                  { icon: Twitter, href: 'https://twitter.com', label: 'Twitter' },
-                  { icon: Linkedin, href: 'https://linkedin.com', label: 'LinkedIn' },
-                ].map((social) => (
-                  <a
-                    key={social.label}
-                    href={social.href}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={social.label}
-                    className="h-11 w-11 rounded-xl bg-white/[0.04] border border-white/15 flex items-center justify-center text-white/80 hover:border-brand-400 hover:text-brand-300 transition"
-                  >
-                    <social.icon className="h-5 w-5" />
                   </a>
                 ))}
               </div>

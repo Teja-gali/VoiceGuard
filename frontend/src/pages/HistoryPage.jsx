@@ -1,25 +1,25 @@
-import { useState, useEffect, useCallback } from 'react';
-import { motion } from 'framer-motion';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
 import {
-  Clock,
-  Search,
-  Download,
-  Trash2,
-  Eye,
-  AlertTriangle,
-  CheckCircle2,
-  Fingerprint,
-  Layers,
-  Shield,
-  RefreshCw,
-  Edit2,
+  ArrowRight,
   Check,
-  X,
-  FileText,
+  ChevronDown,
+  Clock,
+  Download,
+  Edit2,
+  Eye,
   FileSpreadsheet,
+  FileText,
+  Layers,
+  MoreHorizontal,
+  RefreshCw,
+  Search,
+  Shield,
+  Trash2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useTheme } from '../context/ThemeContext';
 import {
   listAnalysisHistory,
   renameHistoryRecord,
@@ -33,6 +33,8 @@ import {
   downloadVoiceGuardPdf,
 } from '../utils/pdfReport';
 import { resolveDisplayUsername } from './HomePage';
+import ListeningRoomHeader from '../components/ListeningRoomHeader';
+import ListeningErrorState from '../components/ListeningErrorState';
 
 function extractPrimaryFilename(record) {
   const meta = record?.audio_metadata || {};
@@ -49,7 +51,7 @@ function extractPrimaryFilename(record) {
   return 'Saved Voice Analysis';
 }
 
-function formatCategoryBadge(record) {
+function formatCategoryLabel(record) {
   const cat = record?.analysis_category || '';
   if (cat === 'combined_analysis' || record?.analysis_type === 'combined') {
     return 'Combined Analysis';
@@ -60,19 +62,50 @@ function formatCategoryBadge(record) {
   return 'Quick Analysis';
 }
 
-function formatResultLabel(record) {
+function formatResultMeta(record) {
   const res = String(record?.analysis_result || 'unknown').toLowerCase();
-  if (res === 'genuine' || res === 'bonafide') return 'Likely Genuine';
-  if (res === 'spoof') return 'Suspected AI';
-  if (res === 'same_speaker') return 'Same Speaker';
-  if (res === 'different_speaker') return 'Different Speaker';
-  if (res === 'low_apparent_risk' || res === 'genuine_match') return 'Likely Genuine · Match';
-  if (res === 'speaker_mismatch' || res === 'genuine_different') return 'Likely Genuine · Different';
-  if (res === 'possible_voice_cloning') return 'Suspected Voice Cloning';
-  if (res === 'suspected_synthetic_audio' || res === 'spoof_detected') return 'Suspected AI';
-  if (res === 'unreliable_reference' || res === 'untrusted_reference') return 'Untrusted Reference';
-  if (res === 'inconclusive_quality') return 'Inconclusive';
-  return record?.analysis_result || 'Unknown';
+  if (res === 'genuine' || res === 'bonafide') return { label: 'Likely genuine', cls: 'vg-pill-genuine' };
+  if (res === 'spoof' || res === 'suspected_synthetic_audio' || res === 'spoof_detected') {
+    return { label: 'Suspected AI', cls: 'vg-pill-spoof' };
+  }
+  if (res === 'same_speaker') return { label: 'Same speaker', cls: 'vg-pill-genuine' };
+  if (res === 'different_speaker' || res === 'speaker_mismatch' || res === 'genuine_different') {
+    return { label: 'Different speakers', cls: 'vg-pill-warn' };
+  }
+  if (res === 'low_apparent_risk' || res === 'genuine_match') {
+    return { label: 'Likely genuine · Match', cls: 'vg-pill-genuine' };
+  }
+  if (res === 'possible_voice_cloning') {
+    return { label: 'Possible cloning', cls: 'vg-pill-spoof' };
+  }
+  if (res === 'unreliable_reference' || res === 'untrusted_reference' || res === 'inconclusive_quality' || res.includes('inconclusive')) {
+    return { label: 'Inconclusive', cls: 'vg-pill-warn' };
+  }
+  return { label: record?.analysis_result ? String(record.analysis_result).replace(/_/g, ' ') : 'Unknown', cls: 'vg-pill-neutral' };
+}
+
+function formatDurationClock(record) {
+  const meta = record?.audio_metadata || {};
+  const sec =
+    meta.duration_sec ??
+    meta.duration_seconds ??
+    meta.audio2?.total_duration_sec ??
+    meta.audio2?.duration_sec ??
+    meta.audio1?.total_duration_sec ??
+    meta.audio1?.duration_sec ??
+    null;
+  if (sec == null || !Number.isFinite(Number(sec))) return 'N/A';
+  const total = Math.max(0, Math.round(Number(sec)));
+  const mm = String(Math.floor(total / 60)).padStart(2, '0');
+  const ss = String(total % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+function formatScanModeLabel(record) {
+  const mode = record?.audio_metadata?.analysis_mode || record?.detailed_result?.analysis_mode;
+  if (mode === 'full_recording') return 'Full Recording';
+  if (mode === 'first_window') return 'Quick Scan';
+  return formatCategoryLabel(record);
 }
 
 function formatRawScoreSummary(record) {
@@ -82,14 +115,39 @@ function formatRawScoreSummary(record) {
     return `Bonafide ${Number(bonafide).toFixed(2)} / Spoof ${Number(s.spoof_logit).toFixed(2)}`;
   }
   const cos = s.cosine_similarity ?? s.similarity_score;
-  const suspBonafide = s.suspected_raw_score ?? s.suspected_bonafide_logit;
-  if (cos != null && suspBonafide != null) {
-    return `Cosine ${Number(cos).toFixed(3)} · Audio 2 B ${Number(suspBonafide).toFixed(2)}`;
-  }
   if (cos != null) {
-    return `Cosine Similarity: ${Number(cos).toFixed(4)}`;
+    return `Cosine ${Number(cos).toFixed(3)}`;
   }
-  return `${Number(record?.processing_time_ms || 0).toFixed(0)} ms`;
+  if (record?.processing_time_ms != null) {
+    return `${Number(record.processing_time_ms).toFixed(0)} ms`;
+  }
+  return '';
+}
+
+function getDateGroupLabel(iso) {
+  if (!iso) return 'Earlier';
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return 'Earlier';
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  const startDt = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate()).getTime();
+  if (startDt === startToday) return 'Today';
+  if (startDt === startToday - 86400000) return 'Yesterday';
+  return dt.toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric' });
+}
+
+function DocWaveBadge({ color }) {
+  return (
+    <span
+      className="h-8 w-7 rounded-md border flex items-center justify-center flex-shrink-0"
+      style={{ borderColor: color, color }}
+      aria-hidden="true"
+    >
+      <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+        <path d="M2 8h2l1.6-4 2.2 8 2-6 1.5 2H14" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </span>
+  );
 }
 
 function resolveDateRangeIso(preset, customFrom, customTo) {
@@ -100,12 +158,10 @@ function resolveDateRangeIso(preset, customFrom, customTo) {
     return { dateFrom: start.toISOString(), dateTo: now.toISOString() };
   }
   if (preset === '7d') {
-    const start = new Date(now.getTime() - 7 * 86400000);
-    return { dateFrom: start.toISOString(), dateTo: now.toISOString() };
+    return { dateFrom: new Date(now.getTime() - 7 * 86400000).toISOString(), dateTo: now.toISOString() };
   }
   if (preset === '30d') {
-    const start = new Date(now.getTime() - 30 * 86400000);
-    return { dateFrom: start.toISOString(), dateTo: now.toISOString() };
+    return { dateFrom: new Date(now.getTime() - 30 * 86400000).toISOString(), dateTo: now.toISOString() };
   }
   if (preset === 'custom') {
     return {
@@ -119,34 +175,33 @@ function resolveDateRangeIso(preset, customFrom, customTo) {
 export default function HistoryPage() {
   const navigate = useNavigate();
   const { user, profile, session, accessToken } = useAuth();
+  const { isDark, isAuthenticatedTheme } = useTheme();
   const displayUsername = resolveDisplayUsername(user, profile, session);
 
-  const [historyData, setHistoryData] = useState({
-    items: [],
-    total_saved: 0,
-    total_matching: 0,
-    spoof_flagged_count: 0,
-    genuine_count: 0,
-    inconclusive_count: 0,
-    combined_count: 0,
-    speaker_verification_count: 0,
-    quick_analysis_count: 0,
-    audio_comparison_total_count: 0,
-  });
+  const accentColor = isAuthenticatedTheme
+    ? isDark ? '#ffb231' : '#974600'
+    : isDark ? '#85f7be' : '#056644';
+
+  const [historyData, setHistoryData] = useState(null);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [autoSaveReports, setAutoSaveReports] = useState(true);
   const [loading, setLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState('');
   const [noticeMessage, setNoticeMessage] = useState('');
 
-  const PAGE_SIZE = 10;
-  const [categoryTab, setCategoryTab] = useState('all'); // all | quick_analysis | audio_comparison_all | combined_analysis
+  const PAGE_SIZE = 12;
+  const [categoryTab, setCategoryTab] = useState('all');
   const [resultFilter, setResultFilter] = useState('');
-  const [datePreset, setDatePreset] = useState('all'); // all | today | 7d | 30d | custom
+  const [datePreset, setDatePreset] = useState('all');
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [sortOrder, setSortOrder] = useState('newest');
   const [searchTerm, setSearchTerm] = useState('');
   const [pageOffset, setPageOffset] = useState(0);
+
+  const [selectedId, setSelectedId] = useState(null);
+  const [menuOpenId, setMenuOpenId] = useState(null);
+  const menuContainerRef = useRef(null);
 
   const [renamingId, setRenamingId] = useState(null);
   const [renameDraft, setRenameDraft] = useState('');
@@ -164,6 +219,24 @@ export default function HistoryPage() {
       })
       .catch(() => {});
   }, [accessToken]);
+
+  useEffect(() => {
+    if (!menuOpenId) return undefined;
+    const onDocClick = (e) => {
+      if (menuContainerRef.current && !menuContainerRef.current.contains(e.target)) {
+        setMenuOpenId(null);
+      }
+    };
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setMenuOpenId(null);
+    };
+    document.addEventListener('mousedown', onDocClick);
+    document.addEventListener('keydown', onKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', onDocClick);
+      document.removeEventListener('keydown', onKeyDown);
+    };
+  }, [menuOpenId]);
 
   const fetchHistory = useCallback(async () => {
     if (!accessToken) {
@@ -198,6 +271,7 @@ export default function HistoryPage() {
           data.audio_comparison_total_count ??
           (data.speaker_verification_count ?? 0) + (data.combined_count ?? 0),
       });
+      setHasLoaded(true);
     } catch (err) {
       setErrorMessage(err?.message || 'Unable to load analysis history.');
     } finally {
@@ -219,15 +293,48 @@ export default function HistoryPage() {
     fetchHistory();
   }, [fetchHistory]);
 
+  const groupedRows = useMemo(() => {
+    const items = historyData?.items || [];
+    const groups = [];
+    const map = new Map();
+    items.forEach((row) => {
+      const label = getDateGroupLabel(row.created_at);
+      if (!map.has(label)) {
+        const entry = { label, rows: [] };
+        map.set(label, entry);
+        groups.push(entry);
+      }
+      map.get(label).rows.push(row);
+    });
+    return groups;
+  }, [historyData?.items]);
+
+  const clearFilters = () => {
+    setCategoryTab('all');
+    setResultFilter('');
+    setDatePreset('all');
+    setCustomFrom('');
+    setCustomTo('');
+    setSearchTerm('');
+    setPageOffset(0);
+  };
+
+  const hasActiveFilter =
+    categoryTab !== 'all' || Boolean(resultFilter) || datePreset !== 'all' || Boolean(searchTerm.trim());
+
   const handleRenameSubmit = async (recordId) => {
     const clean = renameDraft.trim();
     if (!clean || !accessToken) return;
     try {
       const updated = await renameHistoryRecord(accessToken, recordId, clean);
-      setHistoryData((prev) => ({
-        ...prev,
-        items: prev.items.map((r) => (r.id === recordId ? updated : r)),
-      }));
+      setHistoryData((prev) =>
+        prev
+          ? {
+              ...prev,
+              items: prev.items.map((r) => (r.id === recordId ? updated : r)),
+            }
+          : prev
+      );
       setRenamingId(null);
       setRenameDraft('');
       setNoticeMessage(`Renamed analysis to "${clean}".`);
@@ -243,7 +350,9 @@ export default function HistoryPage() {
     try {
       await deleteHistoryRecord(accessToken, recordId);
       setPendingDeleteId(null);
-      if (historyData.items.length === 1 && pageOffset > 0) {
+      setMenuOpenId(null);
+      if (selectedId === recordId) setSelectedId(null);
+      if (historyData?.items?.length === 1 && pageOffset > 0) {
         setPageOffset((prev) => Math.max(0, prev - PAGE_SIZE));
       } else {
         await fetchHistory();
@@ -262,6 +371,7 @@ export default function HistoryPage() {
     try {
       await deleteAllAnalysisHistory(accessToken);
       setConfirmClearAll(false);
+      setSelectedId(null);
       setPageOffset(0);
       setNoticeMessage('All analysis history records cleared.');
       await fetchHistory();
@@ -300,6 +410,7 @@ export default function HistoryPage() {
   };
 
   const handleDownloadPdf = async (row) => {
+    setMenuOpenId(null);
     const input = buildHistoryPdfReportInput(row, { isAuthenticated: true });
     const { reportId } = await downloadVoiceGuardPdf(input, {
       isAuthenticated: true,
@@ -307,7 +418,13 @@ export default function HistoryPage() {
       shareOnMobile: true,
     });
     if (autoSaveReports && accessToken) {
-      const cat = row.analysis_category || (row.analysis_type === 'combined' ? 'combined_analysis' : row.analysis_type === 'speaker_verification' ? 'audio_comparison' : 'quick_analysis');
+      const cat =
+        row.analysis_category ||
+        (row.analysis_type === 'combined'
+          ? 'combined_analysis'
+          : row.analysis_type === 'speaker_verification'
+          ? 'audio_comparison'
+          : 'quick_analysis');
       await saveReportSnapshot(accessToken, {
         analysisId: row.id,
         reportCode: reportId,
@@ -326,6 +443,7 @@ export default function HistoryPage() {
   };
 
   const handleReanalyze = (row) => {
+    setMenuOpenId(null);
     const isComparison =
       row.analysis_category === 'audio_comparison' ||
       row.analysis_category === 'combined_analysis' ||
@@ -336,99 +454,74 @@ export default function HistoryPage() {
     });
   };
 
-  const renderBadgeTone = (row) => {
-    const res = String(row?.analysis_result || '').toLowerCase();
-    if (res.includes('spoof') || res === 'different_speaker' || res.includes('cloning')) {
-      return 'bg-red-500/20 text-red-200 border-red-400/40';
-    }
-    if (res === 'unreliable_reference' || res === 'untrusted_reference' || res === 'inconclusive_quality') {
-      return 'bg-amber-500/20 text-amber-200 border-amber-400/40';
-    }
-    return 'bg-brand-500/20 text-brand-200 border-brand-400/40';
-  };
+  const categoryTabs = historyData
+    ? [
+        { id: 'all', label: 'All', count: historyData.total_saved },
+        { id: 'quick_analysis', label: 'Quick Analysis', count: historyData.quick_analysis_count },
+        { id: 'audio_comparison_all', label: 'Audio Comparison', count: historyData.audio_comparison_total_count },
+        { id: 'combined_analysis', label: 'Combined', count: historyData.combined_count },
+      ]
+    : [];
 
-  const categoryTabs = [
-    { id: 'all', label: 'All', count: historyData.total_saved },
-    { id: 'quick_analysis', label: 'Quick Analysis', count: historyData.quick_analysis_count },
-    {
-      id: 'audio_comparison_all',
-      label: 'Audio Comparison',
-      count: historyData.audio_comparison_total_count,
-    },
-    { id: 'combined_analysis', label: 'Combined Analysis', count: historyData.combined_count },
-  ];
+  const headerActions = (
+    <div className="flex flex-wrap items-center gap-2">
+      <button
+        type="button"
+        onClick={handleExportCsv}
+        disabled={exportingCsv || !hasLoaded || !historyData?.total_saved}
+        data-testid="export-csv-btn"
+        className="btn-secondary text-xs sm:text-sm py-2 px-4 min-h-[40px]"
+      >
+        <FileSpreadsheet className="h-4 w-4" />
+        {exportingCsv ? 'Exporting...' : 'Export CSV'}
+      </button>
+      <button
+        type="button"
+        onClick={fetchHistory}
+        disabled={loading}
+        aria-label="Refresh history"
+        className="btn-secondary py-2 px-3 min-h-[40px]"
+      >
+        <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
+      </button>
+      {hasLoaded && historyData?.total_saved > 0 && (
+        <button
+          type="button"
+          onClick={() => setConfirmClearAll(true)}
+          data-testid="delete-all-history-btn"
+          aria-label="Delete all history"
+          className="btn-ghost py-2 px-3 min-h-[40px] text-xs text-red-400 hover:bg-red-500/10"
+        >
+          <Trash2 className="h-4 w-4" />
+          <span className="hidden sm:inline">Delete all</span>
+        </button>
+      )}
+    </div>
+  );
 
   return (
-    <div className="vg-page-bg text-white pt-24 pb-20">
-      <main className="page-shell relative z-10 max-w-6xl mx-auto">
-        <motion.div
-          initial={{ opacity: 0, y: 18 }}
-          animate={{ opacity: 1, y: 0 }}
-          className="light-band-glass p-6 sm:p-8 mb-6"
-        >
-          <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
-            <div>
-              <div className="eyebrow mb-3">Categorized Workspace History</div>
-              <h1 className="font-display text-3xl sm:text-5xl font-black text-white mb-2">
-                Analysis History
-              </h1>
-              <p className="text-white/80 text-sm sm:text-base max-w-2xl">
-                Completed Quick Voice Analyses and Audio Comparisons are saved automatically by
-                default (configurable in Profile &amp; Settings). Raw audio and voiceprints are never stored.
-              </p>
-            </div>
-            <div className="flex flex-wrap gap-2.5">
-              <button
-                type="button"
-                onClick={handleExportCsv}
-                disabled={exportingCsv || historyData.total_saved === 0}
-                data-testid="export-csv-btn"
-                className="btn-secondary text-xs sm:text-sm"
-              >
-                <FileSpreadsheet className="h-4 w-4" />
-                {exportingCsv ? 'Exporting...' : 'Export CSV'}
-              </button>
-              <button
-                type="button"
-                onClick={() => setConfirmClearAll(true)}
-                disabled={historyData.total_saved === 0}
-                data-testid="delete-all-history-btn"
-                className="btn-secondary text-xs sm:text-sm text-red-200 border-red-400/35 hover:bg-red-500/20"
-              >
-                <Trash2 className="h-4 w-4" /> Delete All History
-              </button>
-              <button
-                type="button"
-                onClick={fetchHistory}
-                disabled={loading}
-                className="btn-secondary text-xs sm:text-sm"
-              >
-                <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
-                Refresh
-              </button>
-            </div>
-          </div>
-        </motion.div>
+    <div className="vg-page-bg pt-20 pb-20">
+      <main className="page-shell relative z-10 max-w-[1200px] mx-auto space-y-5">
+        <ListeningRoomHeader lead="Analysis" accent="history" actions={headerActions} />
 
-        {confirmClearAll && (
+        {confirmClearAll && historyData && (
           <div
             role="alertdialog"
-            className="glass-card p-5 mb-6 border border-red-400/50 bg-red-950/70 flex flex-wrap items-center justify-between gap-4"
+            className="rounded-xl p-4 sm:p-5 border border-red-400/45 bg-red-500/[0.08] flex flex-wrap items-center justify-between gap-4"
           >
             <div>
-              <h2 className="font-bold text-white text-sm sm:text-base">
+              <h2 className="font-semibold text-[var(--vg-fg)] text-sm sm:text-base">
                 Delete all {historyData.total_saved} history records?
               </h2>
-              <p className="text-xs text-red-200">
-                This removes all saved analysis history records permanently. Existing report snapshots
-                in My Reports remain untouched.
+              <p className="text-xs text-[var(--vg-sub)] mt-0.5">
+                Saved snapshots inside My Reports remain untouched.
               </p>
             </div>
             <div className="flex gap-2">
               <button
                 type="button"
                 onClick={() => setConfirmClearAll(false)}
-                className="btn-secondary py-2 px-4 text-xs"
+                className="btn-secondary py-2 px-4 min-h-[38px] text-xs"
               >
                 Cancel
               </button>
@@ -437,378 +530,458 @@ export default function HistoryPage() {
                 onClick={handleDeleteAll}
                 disabled={clearingAll}
                 data-testid="confirm-delete-all-history-btn"
-                className="btn py-2 px-4 text-xs bg-red-600 hover:bg-red-500 text-white"
+                className="btn py-2 px-4 min-h-[38px] text-xs bg-red-600 hover:bg-red-500 text-white"
               >
-                {clearingAll ? 'Deleting...' : 'Confirm Delete All'}
+                {clearingAll ? 'Deleting...' : 'Confirm delete'}
               </button>
             </div>
           </div>
         )}
 
-        {errorMessage && (
-          <div
-            role="alert"
-            className="glass-card p-4 mb-6 border-red-400/40 bg-red-950/70 flex items-center gap-3 text-sm text-red-200"
-          >
-            <AlertTriangle className="h-5 w-5 text-red-400 flex-shrink-0" />
-            <span>{errorMessage}</span>
-          </div>
-        )}
-
         {noticeMessage && (
-          <div className="glass-card p-3.5 mb-6 border-brand-400/40 text-xs sm:text-sm text-white flex items-center justify-between gap-3">
+          <div className="rounded-xl border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] px-4 py-3 text-xs sm:text-sm text-[var(--vg-fg)] flex items-center justify-between gap-3">
             <span>{noticeMessage}</span>
-            <button type="button" onClick={() => setNoticeMessage('')} className="text-white/60 hover:text-white">
+            <button type="button" onClick={() => setNoticeMessage('')} aria-label="Dismiss notice" className="text-[var(--vg-muted)] hover:text-[var(--vg-fg)]">
               <X className="h-4 w-4" />
             </button>
           </div>
         )}
 
-        {/* Real DB Summary Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
-          <div className="glass-card p-5">
-            <div className="text-xs text-white/70 mb-1">Total Saved Analyses</div>
-            <div className="text-3xl font-black text-white">{historyData.total_saved}</div>
-          </div>
-          <div className="glass-card p-5">
-            <div className="text-xs text-white/70 mb-1">Likely Genuine</div>
-            <div className="text-3xl font-black text-brand-300">{historyData.genuine_count}</div>
-          </div>
-          <div className="glass-card p-5">
-            <div className="text-xs text-white/70 mb-1">Suspected AI</div>
-            <div className="text-3xl font-black text-red-300">{historyData.spoof_flagged_count}</div>
-          </div>
-          <div className="glass-card p-5">
-            <div className="text-xs text-white/70 mb-1">Audio Comparison (incl. Combined)</div>
-            <div className="text-3xl font-black text-white">
-              {historyData.audio_comparison_total_count}
-            </div>
-          </div>
-        </div>
+        {/* Distinct error state: never show fake 0 tabs or empty-state cards on initial fetch error */}
+        {errorMessage && (
+          <ListeningErrorState
+            title="Could not load analysis history"
+            message={errorMessage}
+            onRetry={fetchHistory}
+            retrying={loading}
+            compact={hasLoaded}
+          />
+        )}
 
-        {/* Category Tabs */}
-        <div className="flex flex-wrap gap-2 mb-4" role="tablist" aria-label="Analysis categories">
-          {categoryTabs.map((tab) => {
-            const active = categoryTab === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                role="tab"
-                aria-selected={active}
-                data-testid={`history-tab-${tab.id}`}
-                onClick={() => {
-                  setCategoryTab(tab.id);
-                  setPageOffset(0);
-                  setPendingDeleteId(null);
-                }}
-                className={`min-h-[42px] px-4 py-2 rounded-xl text-xs sm:text-sm font-semibold border transition flex items-center gap-2 ${
-                  active
-                    ? 'bg-brand-500 text-white border-brand-400 shadow-glow'
-                    : 'bg-black/30 text-white/80 border-white/15 hover:bg-white/10'
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span className="px-2 py-0.5 rounded-full text-[11px] bg-black/30">
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        {/* Search + Result + Date + Sort Filter Bar */}
-        <div className="glass-card p-4 sm:p-5 mb-6 space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
-            <div className="relative md:col-span-5">
-              <Search className="h-4 w-4 text-white/60 absolute left-3.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="search"
-                value={searchTerm}
-                onChange={(e) => {
-                  setSearchTerm(e.target.value);
-                  setPageOffset(0);
-                }}
-                placeholder="Search title, audio filename, or result..."
-                className="input-field pl-10"
-                aria-label="Search saved analysis history"
-              />
-            </div>
-
-            <select
-              value={resultFilter}
-              onChange={(e) => {
-                setResultFilter(e.target.value);
-                setPageOffset(0);
-              }}
-              aria-label="Filter by result"
-              className="input-field md:col-span-3"
-            >
-              <option value="" className="bg-neutral-900">All Results</option>
-              <option value="genuine" className="bg-neutral-900">Likely Genuine</option>
-              <option value="spoof" className="bg-neutral-900">Suspected AI</option>
-              <option value="inconclusive" className="bg-neutral-900">Inconclusive</option>
-              <option value="same_speaker" className="bg-neutral-900">Same Speaker</option>
-              <option value="different_speaker" className="bg-neutral-900">Different Speaker</option>
-            </select>
-
-            <select
-              value={datePreset}
-              onChange={(e) => {
-                setDatePreset(e.target.value);
-                setPageOffset(0);
-              }}
-              aria-label="Filter by timeframe"
-              className="input-field md:col-span-2"
-            >
-              <option value="all" className="bg-neutral-900">All Time</option>
-              <option value="today" className="bg-neutral-900">Today</option>
-              <option value="7d" className="bg-neutral-900">Last 7 Days</option>
-              <option value="30d" className="bg-neutral-900">Last 30 Days</option>
-              <option value="custom" className="bg-neutral-900">Custom Range</option>
-            </select>
-
-            <select
-              value={sortOrder}
-              onChange={(e) => {
-                setSortOrder(e.target.value);
-                setPageOffset(0);
-              }}
-              aria-label="Sort order"
-              className="input-field md:col-span-2"
-            >
-              <option value="newest" className="bg-neutral-900">Newest First</option>
-              <option value="oldest" className="bg-neutral-900">Oldest First</option>
-            </select>
-          </div>
-
-          {datePreset === 'custom' && (
-            <div className="flex flex-wrap items-center gap-3 pt-1 text-xs">
-              <label className="flex items-center gap-2 text-white/80">
-                From:
-                <input
-                  type="date"
-                  value={customFrom}
-                  onChange={(e) => {
-                    setCustomFrom(e.target.value);
-                    setPageOffset(0);
-                  }}
-                  className="input-field py-1.5 px-2.5 w-auto"
-                />
-              </label>
-              <label className="flex items-center gap-2 text-white/80">
-                To:
-                <input
-                  type="date"
-                  value={customTo}
-                  onChange={(e) => {
-                    setCustomTo(e.target.value);
-                    setPageOffset(0);
-                  }}
-                  className="input-field py-1.5 px-2.5 w-auto"
-                />
-              </label>
-            </div>
-          )}
-        </div>
-
-        {/* Content */}
-        {loading ? (
-          <div className="glass-card p-12 text-center">
-            <div className="h-10 w-10 mx-auto mb-3 rounded-full border-4 border-white/20 border-t-brand-400 animate-spin" />
-            <p className="text-sm text-white/75">Loading saved records from Supabase...</p>
-          </div>
-        ) : historyData.items.length === 0 ? (
-          <div className="glass-card p-10 sm:p-12 text-center border-dashed">
-            <Clock className="h-12 w-12 text-brand-300 mx-auto mb-4" />
-            <h2 className="text-xl font-bold text-white mb-2">No Saved Analyses Found</h2>
-            <p className="text-sm text-white/75 max-w-md mx-auto mb-6">
-              {historyData.total_saved === 0
-                ? 'Run an analysis in Quick Voice Analysis or Audio Comparison and it will automatically save here.'
-                : 'No saved records match your current category, search, or date filter.'}
-            </p>
-            <div className="flex flex-wrap justify-center gap-3">
-              <Link to="/quick-analysis" className="btn-primary text-sm">
-                <Shield className="h-4 w-4" /> Quick Voice Analysis
-              </Link>
-              <Link to="/audio-comparison" className="btn-secondary text-sm">
-                <Layers className="h-4 w-4" /> Audio Comparison
-              </Link>
-            </div>
-          </div>
-        ) : (
+        {/* Filter bar + underline category tabs shown when loaded */}
+        {hasLoaded && historyData && (
           <>
-            <div className="space-y-3">
-              {historyData.items.map((row) => {
-                const fileDesc = extractPrimaryFilename(row);
-                const titleText = row.title || fileDesc;
-                const isRenaming = renamingId === row.id;
+            <div className="space-y-4">
+              <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5">
+                <div className="relative md:col-span-5">
+                  <Search className="h-4 w-4 text-[var(--vg-muted)] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                  <input
+                    type="search"
+                    value={searchTerm}
+                    onChange={(e) => {
+                      setSearchTerm(e.target.value);
+                      setPageOffset(0);
+                    }}
+                    placeholder="Search recordings"
+                    className="input-field pl-10 py-2 min-h-[40px]"
+                    aria-label="Search saved analysis history"
+                  />
+                </div>
+                <select
+                  value={resultFilter}
+                  onChange={(e) => {
+                    setResultFilter(e.target.value);
+                    setPageOffset(0);
+                  }}
+                  aria-label="Filter by result"
+                  className="vg-lr-select md:col-span-3"
+                >
+                  <option value="">All Results</option>
+                  <option value="genuine">Likely genuine</option>
+                  <option value="spoof">Suspected AI</option>
+                  <option value="inconclusive">Inconclusive</option>
+                  <option value="same_speaker">Same speaker</option>
+                  <option value="different_speaker">Different speakers</option>
+                </select>
+                <select
+                  value={datePreset}
+                  onChange={(e) => {
+                    setDatePreset(e.target.value);
+                    setPageOffset(0);
+                  }}
+                  aria-label="Filter by timeframe"
+                  className="vg-lr-select md:col-span-2"
+                >
+                  <option value="all">All Dates</option>
+                  <option value="today">Today</option>
+                  <option value="7d">Last 7 days</option>
+                  <option value="30d">Last 30 days</option>
+                  <option value="custom">Custom range</option>
+                </select>
+                <select
+                  value={sortOrder}
+                  onChange={(e) => {
+                    setSortOrder(e.target.value);
+                    setPageOffset(0);
+                  }}
+                  aria-label="Sort order"
+                  className="vg-lr-select md:col-span-2"
+                >
+                  <option value="newest">Newest first</option>
+                  <option value="oldest">Oldest first</option>
+                </select>
+              </div>
 
-                return (
-                  <div key={row.id} className="glass-card p-4 sm:p-5 space-y-3">
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                      <div className="space-y-1 min-w-0 flex-1">
-                        {isRenaming ? (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <input
-                              type="text"
-                              value={renameDraft}
-                              onChange={(e) => setRenameDraft(e.target.value)}
-                              maxLength={180}
-                              className="input-field py-1.5 text-sm flex-1 min-w-[180px]"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => handleRenameSubmit(row.id)}
-                              className="px-3 py-1.5 rounded-lg bg-brand-500 text-white text-xs font-semibold flex items-center gap-1"
-                            >
-                              <Check className="h-3.5 w-3.5" /> Save
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setRenamingId(null)}
-                              className="px-3 py-1.5 rounded-lg bg-white/10 text-white text-xs flex items-center gap-1"
-                            >
-                              <X className="h-3.5 w-3.5" /> Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="font-bold text-white text-base truncate">{titleText}</h3>
-                            <span className="px-2 py-0.5 rounded-full bg-white/[0.08] border border-white/15 text-[11px] text-white/80">
-                              {formatCategoryBadge(row)}
-                            </span>
-                            {row.has_report && (
-                              <span className="px-2 py-0.5 rounded-full bg-brand-500/20 border border-brand-400/35 text-[11px] text-brand-200 inline-flex items-center gap-1">
-                                <FileText className="h-3 w-3" /> Report Saved
-                              </span>
+              {datePreset === 'custom' && (
+                <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--vg-sub)]">
+                  <label className="flex items-center gap-2">
+                    From
+                    <input
+                      type="date"
+                      value={customFrom}
+                      onChange={(e) => {
+                        setCustomFrom(e.target.value);
+                        setPageOffset(0);
+                      }}
+                      className="vg-lr-select py-1.5"
+                    />
+                  </label>
+                  <label className="flex items-center gap-2">
+                    To
+                    <input
+                      type="date"
+                      value={customTo}
+                      onChange={(e) => {
+                        setCustomTo(e.target.value);
+                        setPageOffset(0);
+                      }}
+                      className="vg-lr-select py-1.5"
+                    />
+                  </label>
+                </div>
+              )}
+
+              {/* Underline category tabs matching analysis_history.png */}
+              <div className="vg-lr-tabs" role="tablist" aria-label="Analysis categories">
+                {categoryTabs.map((tab) => {
+                  const active = categoryTab === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      role="tab"
+                      aria-selected={active}
+                      data-testid={`history-tab-${tab.id}`}
+                      onClick={() => {
+                        setCategoryTab(tab.id);
+                        setPageOffset(0);
+                        setPendingDeleteId(null);
+                        setMenuOpenId(null);
+                      }}
+                      className={`vg-lr-tab ${active ? 'vg-lr-tab--active' : ''}`}
+                    >
+                      {tab.label} ({tab.count})
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* Grouped Ledger */}
+            {loading ? (
+              <div className="py-16 text-center">
+                <div
+                  className="h-8 w-8 mx-auto mb-3 rounded-full border-2 border-[var(--vg-line)] animate-spin"
+                  style={{ borderTopColor: accentColor }}
+                />
+                <p className="text-sm text-[var(--vg-sub)]">Updating history...</p>
+              </div>
+            ) : historyData.items.length === 0 ? (
+              <div className="py-16 text-center border-b border-[var(--vg-line-soft)]">
+                <Clock className="h-10 w-10 mx-auto mb-3 opacity-75" style={{ color: accentColor }} />
+                <h2 className="font-display text-xl font-bold text-[var(--vg-fg)] mb-2">
+                  {historyData.total_saved === 0 ? 'No analyses saved yet' : 'No matching records'}
+                </h2>
+                <p className="text-sm text-[var(--vg-sub)] max-w-md mx-auto mb-6">
+                  {historyData.total_saved === 0
+                    ? 'Run Quick Voice Analysis or Audio Comparison to build your private history ledger.'
+                    : 'Adjust your category, search, or date filters to view saved analyses.'}
+                </p>
+                <div className="flex flex-wrap justify-center gap-3">
+                  {hasActiveFilter ? (
+                    <button type="button" onClick={clearFilters} className="btn-secondary text-sm">
+                      Clear filters
+                    </button>
+                  ) : (
+                    <>
+                      <Link to="/quick-analysis" className="btn-primary text-sm">
+                        <Shield className="h-4 w-4" /> Quick Analysis
+                      </Link>
+                      <Link to="/audio-comparison" className="btn-secondary text-sm">
+                        <Layers className="h-4 w-4" /> Audio Comparison
+                      </Link>
+                    </>
+                  )}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-7" ref={menuContainerRef}>
+                {groupedRows.map((group) => (
+                  <section key={group.label} aria-label={group.label} className="space-y-1">
+                    <h2 className="font-display text-base font-bold text-[var(--vg-fg)] pb-2 border-b border-[var(--vg-line-soft)]">
+                      {group.label}
+                    </h2>
+
+                    <div className="divide-y divide-[var(--vg-line-soft)]">
+                      {group.rows.map((row) => {
+                        const fileDesc = extractPrimaryFilename(row);
+                        const titleText = row.title || fileDesc;
+                        const isSelected = selectedId === row.id;
+                        const isRenaming = renamingId === row.id;
+                        const isMenuOpen = menuOpenId === row.id;
+                        const resultMeta = formatResultMeta(row);
+                        const timeText = row.created_at
+                          ? new Date(row.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+                          : '—';
+                        const rawSummary = formatRawScoreSummary(row);
+
+                        return (
+                          <div
+                            key={row.id}
+                            className={`transition-colors ${
+                              isSelected ? 'vg-lr-row-selected my-2 px-3 sm:px-4' : 'px-1 sm:px-2 hover:bg-[var(--vg-subtle-bg)]'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 sm:gap-4 py-3.5 min-w-0">
+                              <button
+                                type="button"
+                                onClick={() => setSelectedId((curr) => (curr === row.id ? null : row.id))}
+                                aria-expanded={isSelected}
+                                aria-label={isSelected ? `Collapse ${titleText}` : `Expand ${titleText}`}
+                                className="p-1 text-[var(--vg-muted)] hover:text-[var(--vg-fg)] flex-shrink-0"
+                              >
+                                <ChevronDown className={`h-4 w-4 transition-transform ${isSelected ? 'rotate-0' : '-rotate-90'}`} />
+                              </button>
+
+                              <DocWaveBadge color={accentColor} />
+
+                              {isRenaming ? (
+                                <div className="flex flex-wrap items-center gap-2 flex-1 min-w-0">
+                                  <input
+                                    type="text"
+                                    value={renameDraft}
+                                    onChange={(e) => setRenameDraft(e.target.value)}
+                                    maxLength={180}
+                                    autoFocus
+                                    className="input-field py-1.5 min-h-[36px] text-sm flex-1 min-w-[160px]"
+                                  />
+                                  <button
+                                    type="button"
+                                    onClick={() => handleRenameSubmit(row.id)}
+                                    className="btn-primary py-1.5 px-3 min-h-[34px] text-xs"
+                                  >
+                                    <Check className="h-3.5 w-3.5" /> Save
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => setRenamingId(null)}
+                                    className="btn-secondary py-1.5 px-3 min-h-[34px] text-xs"
+                                  >
+                                    Cancel
+                                  </button>
+                                </div>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={() => setSelectedId((curr) => (curr === row.id ? null : row.id))}
+                                  className="flex-1 min-w-0 grid grid-cols-1 md:grid-cols-[minmax(0,1.4fr)_minmax(130px,0.8fr)_minmax(120px,auto)_72px] items-center gap-1.5 md:gap-4 text-left"
+                                >
+                                  <div className="min-w-0 flex items-center gap-2">
+                                    <span className="font-semibold text-sm sm:text-[15px] text-[var(--vg-fg)] truncate">
+                                      {titleText}
+                                    </span>
+                                    {row.has_report && (
+                                      <FileText className="h-3.5 w-3.5 flex-shrink-0 opacity-80" style={{ color: accentColor }} aria-label="Report saved" />
+                                    )}
+                                  </div>
+                                  <span className="text-xs sm:text-sm text-[var(--vg-sub)] truncate">
+                                    {formatCategoryLabel(row)}
+                                  </span>
+                                  <div className="md:border-l md:border-[var(--vg-line-soft)] md:pl-4">
+                                    <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium whitespace-nowrap ${resultMeta.cls}`}>
+                                      {resultMeta.label}
+                                    </span>
+                                  </div>
+                                  <span className="text-xs text-[var(--vg-muted)] tabular-nums md:text-right whitespace-nowrap">
+                                    {timeText}
+                                  </span>
+                                </button>
+                              )}
+
+                              {/* Overflow action menu */}
+                              <div className="relative flex-shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    setPendingDeleteId(null);
+                                    setMenuOpenId((curr) => (curr === row.id ? null : row.id));
+                                  }}
+                                  aria-label={`Actions for ${titleText}`}
+                                  aria-expanded={isMenuOpen}
+                                  className="p-2 rounded-lg text-[var(--vg-sub)] hover:text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] transition"
+                                >
+                                  <MoreHorizontal className="h-4 w-4" />
+                                </button>
+
+                                {isMenuOpen && (
+                                  <div
+                                    role="menu"
+                                    className="absolute right-0 top-full mt-1.5 z-30 w-48 rounded-xl border border-[var(--vg-line)] bg-[var(--vg-bg)] shadow-xl py-1.5 text-xs sm:text-sm"
+                                  >
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setMenuOpenId(null);
+                                        navigate(`/results/${row.id}`);
+                                      }}
+                                      className="w-full px-3.5 py-2 text-left text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] flex items-center gap-2.5"
+                                    >
+                                      <Eye className="h-3.5 w-3.5" /> View result
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => {
+                                        setMenuOpenId(null);
+                                        setRenamingId(row.id);
+                                        setRenameDraft(titleText);
+                                      }}
+                                      className="w-full px-3.5 py-2 text-left text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] flex items-center gap-2.5"
+                                    >
+                                      <Edit2 className="h-3.5 w-3.5" /> Rename
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => handleReanalyze(row)}
+                                      className="w-full px-3.5 py-2 text-left text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] flex items-center gap-2.5"
+                                    >
+                                      <RefreshCw className="h-3.5 w-3.5" /> Re-analyze
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => handleDownloadPdf(row)}
+                                      className="w-full px-3.5 py-2 text-left text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] flex items-center gap-2.5"
+                                    >
+                                      <Download className="h-3.5 w-3.5" /> Download PDF
+                                    </button>
+                                    <div className="my-1 border-t border-[var(--vg-line-soft)]" />
+                                    {pendingDeleteId === row.id ? (
+                                      <div className="px-3 py-1.5 flex items-center gap-1.5">
+                                        <button
+                                          type="button"
+                                          onClick={() => handleConfirmDelete(row.id)}
+                                          disabled={deletingId === row.id}
+                                          className="flex-1 py-1.5 rounded-lg bg-red-600 text-white text-xs font-semibold hover:bg-red-500 disabled:opacity-50"
+                                        >
+                                          {deletingId === row.id ? '...' : 'Delete'}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() => setPendingDeleteId(null)}
+                                          className="px-2 py-1.5 rounded-lg border border-[var(--vg-line)] text-xs text-[var(--vg-sub)]"
+                                        >
+                                          Cancel
+                                        </button>
+                                      </div>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        role="menuitem"
+                                        onClick={() => setPendingDeleteId(row.id)}
+                                        className="w-full px-3.5 py-2 text-left text-red-400 hover:bg-red-500/10 flex items-center gap-2.5"
+                                      >
+                                        <Trash2 className="h-3.5 w-3.5" /> Delete
+                                      </button>
+                                    )}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            {isSelected && (
+                              <div className="pb-3.5 pt-2.5 border-t border-[var(--vg-line-soft)] flex flex-wrap items-center justify-between gap-3 text-xs sm:text-sm">
+                                <div className="flex flex-wrap items-center gap-x-5 gap-y-1.5 text-[var(--vg-sub)] pl-7 sm:pl-14">
+                                  <span>
+                                    Duration: <strong className="text-[var(--vg-fg)] tabular-nums">{formatDurationClock(row)}</strong>
+                                  </span>
+                                  <span className="hidden sm:inline text-[var(--vg-line)]">|</span>
+                                  <span>
+                                    Scan mode: <strong className="text-[var(--vg-fg)]">{formatScanModeLabel(row)}</strong>
+                                  </span>
+                                  {rawSummary && (
+                                    <>
+                                      <span className="hidden sm:inline text-[var(--vg-line)]">|</span>
+                                      <span className="font-mono text-xs text-[var(--vg-muted)]">{rawSummary}</span>
+                                    </>
+                                  )}
+                                </div>
+                                <Link
+                                  to={`/results/${row.id}`}
+                                  className="inline-flex items-center gap-1.5 font-semibold hover:opacity-80 transition pl-7 sm:pl-0"
+                                  style={{ color: accentColor }}
+                                >
+                                  View result <ArrowRight className="h-3.5 w-3.5" />
+                                </Link>
+                              </div>
                             )}
                           </div>
-                        )}
-
-                        <div className="text-xs text-white/65 flex flex-wrap items-center gap-x-3 gap-y-1">
-                          <span className="truncate max-w-sm">Audio: {fileDesc}</span>
-                          <span>&middot;</span>
-                          <span className="font-mono">{formatRawScoreSummary(row)}</span>
-                          <span>&middot;</span>
-                          <span>{row.created_at ? new Date(row.created_at).toLocaleString() : 'N/A'}</span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-xs font-semibold ${renderBadgeTone(
-                            row
-                          )}`}
-                        >
-                          {String(row.analysis_result).includes('spoof') ? (
-                            <AlertTriangle className="h-3.5 w-3.5" />
-                          ) : row.analysis_type === 'speaker_verification' ? (
-                            <Fingerprint className="h-3.5 w-3.5" />
-                          ) : (
-                            <CheckCircle2 className="h-3.5 w-3.5" />
-                          )}
-                          {formatResultLabel(row)}
-                        </span>
-                      </div>
+                        );
+                      })}
                     </div>
+                  </section>
+                ))}
 
-                    {/* Actions Row */}
-                    <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-white/10">
+                {historyData.total_matching > PAGE_SIZE && (
+                  <div className="pt-4 border-t border-[var(--vg-line-soft)] flex flex-wrap items-center justify-between gap-4 text-xs text-[var(--vg-sub)]">
+                    <span>
+                      Showing {pageOffset + 1}–{Math.min(pageOffset + PAGE_SIZE, historyData.total_matching)} of{' '}
+                      {historyData.total_matching} matching records
+                    </span>
+                    <div className="flex gap-2">
                       <button
                         type="button"
-                        onClick={() => navigate(`/results/${row.id}`)}
-                        className="min-h-[34px] px-3 py-1.5 rounded-lg border border-white/20 text-xs font-semibold text-white hover:bg-white/10 flex items-center gap-1"
+                        disabled={pageOffset === 0 || loading}
+                        onClick={() => setPageOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
+                        className="btn-secondary py-2 px-4 min-h-[36px] text-xs disabled:opacity-40"
                       >
-                        <Eye className="h-3.5 w-3.5" /> View Details
+                        Previous
                       </button>
                       <button
                         type="button"
-                        onClick={() => {
-                          setRenamingId(row.id);
-                          setRenameDraft(titleText);
-                        }}
-                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center gap-1"
+                        disabled={pageOffset + PAGE_SIZE >= historyData.total_matching || loading}
+                        onClick={() => setPageOffset((prev) => prev + PAGE_SIZE)}
+                        className="btn-secondary py-2 px-4 min-h-[36px] text-xs disabled:opacity-40"
                       >
-                        <Edit2 className="h-3.5 w-3.5" /> Rename
+                        Next
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => handleReanalyze(row)}
-                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold text-white flex items-center gap-1"
-                      >
-                        <RefreshCw className="h-3.5 w-3.5" /> Re-analyze
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDownloadPdf(row)}
-                        className="min-h-[34px] px-3 py-1.5 rounded-lg bg-brand-500/25 border border-brand-400/40 text-xs font-semibold text-white hover:bg-brand-500/40 flex items-center gap-1"
-                      >
-                        <Download className="h-3.5 w-3.5" /> Download Report
-                      </button>
-
-                      <div className="ml-auto">
-                        {pendingDeleteId === row.id ? (
-                          <div className="flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={() => handleConfirmDelete(row.id)}
-                              disabled={deletingId === row.id}
-                              className="min-h-[34px] px-3 py-1 rounded-lg bg-red-600 hover:bg-red-500 text-xs font-semibold text-white disabled:opacity-50"
-                            >
-                              {deletingId === row.id ? 'Deleting...' : 'Confirm Delete'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setPendingDeleteId(null)}
-                              className="min-h-[34px] px-2.5 py-1 rounded-lg border border-white/20 text-xs text-white/80 hover:bg-white/10"
-                            >
-                              Cancel
-                            </button>
-                          </div>
-                        ) : (
-                          <button
-                            type="button"
-                            onClick={() => setPendingDeleteId(row.id)}
-                            className="min-h-[34px] px-3 py-1.5 rounded-lg border border-red-400/35 bg-red-500/15 text-xs font-semibold text-red-200 hover:bg-red-500/25 flex items-center gap-1"
-                          >
-                            <Trash2 className="h-3.5 w-3.5" /> Delete
-                          </button>
-                        )}
-                      </div>
                     </div>
                   </div>
-                );
-              })}
-            </div>
-
-            {historyData.total_matching > PAGE_SIZE && (
-              <div className="mt-6 flex flex-wrap items-center justify-between gap-4 glass-card p-4">
-                <div className="text-xs text-white/75">
-                  Showing {pageOffset + 1}–{Math.min(pageOffset + PAGE_SIZE, historyData.total_matching)} of{' '}
-                  {historyData.total_matching} matching records
-                </div>
-                <div className="flex gap-2">
-                  <button
-                    type="button"
-                    disabled={pageOffset === 0 || loading}
-                    onClick={() => setPageOffset((prev) => Math.max(0, prev - PAGE_SIZE))}
-                    className="btn-secondary py-2 px-4 text-xs disabled:opacity-40"
-                  >
-                    Previous
-                  </button>
-                  <button
-                    type="button"
-                    disabled={pageOffset + PAGE_SIZE >= historyData.total_matching || loading}
-                    onClick={() => setPageOffset((prev) => prev + PAGE_SIZE)}
-                    className="btn-secondary py-2 px-4 text-xs disabled:opacity-40"
-                  >
-                    Next
-                  </button>
-                </div>
+                )}
               </div>
             )}
           </>
+        )}
+
+        {/* Initial loading spinner before first response */}
+        {!hasLoaded && loading && !errorMessage && (
+          <div className="py-20 text-center" data-testid="history-loading">
+            <div
+              className="h-9 w-9 mx-auto mb-3 rounded-full border-2 border-[var(--vg-line)] animate-spin"
+              style={{ borderTopColor: accentColor }}
+            />
+            <p className="text-sm text-[var(--vg-sub)]">Loading your saved analyses...</p>
+          </div>
+        )}
+
+        {!hasLoaded && !loading && !errorMessage && (
+          <div className="py-16 text-center border-b border-[var(--vg-line-soft)]">
+            <p className="text-sm text-[var(--vg-sub)] mb-4">Sign in to view your saved analysis history.</p>
+            <Link to="/login" className="btn-primary text-sm">Sign in</Link>
+          </div>
         )}
       </main>
     </div>

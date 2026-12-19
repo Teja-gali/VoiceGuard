@@ -121,40 +121,36 @@ export default function AudioWaveBackground({ audioAnalyser = null }) {
 
     let layers;
     if (isAuthenticatedTheme && isDark) {
-      // Authenticated Dark: Luminous orange waves on near-black #170D07
+      // Authenticated Dark: Restrained studio amber over #090a0b
       layers = [
-        { yRatio: 0.22, amp: 24, freq: 0.0031, speed: 0.72, width: 2.8, stroke: 'rgba(251, 146, 60, 0.36)', fill: 'rgba(249, 115, 22, 0.055)' },
-        { yRatio: 0.39, amp: 32, freq: 0.0024, speed: -0.58, width: 3.4, stroke: 'rgba(249, 115, 22, 0.44)', fill: 'rgba(255, 117, 24, 0.065)' },
-        { yRatio: 0.57, amp: 28, freq: 0.0037, speed: 0.94, width: 3.0, stroke: 'rgba(255, 117, 24, 0.34)', fill: 'rgba(234, 88, 12, 0.045)' },
-        { yRatio: 0.74, amp: 36, freq: 0.0021, speed: -0.64, width: 3.6, stroke: 'rgba(234, 88, 12, 0.30)', fill: 'rgba(249, 115, 22, 0.040)' },
-        { yRatio: 0.87, amp: 22, freq: 0.0042, speed: 0.82, width: 2.2, stroke: 'rgba(253, 186, 116, 0.26)', fill: null },
+        { yRatio: 0.24, amp: 20, freq: 0.0030, speed: 0.62, width: 1.8, stroke: 'rgba(255, 178, 49, 0.16)', fill: null },
+        { yRatio: 0.44, amp: 26, freq: 0.0023, speed: -0.48, width: 2.2, stroke: 'rgba(255, 178, 49, 0.22)', fill: 'rgba(255, 178, 49, 0.025)' },
+        { yRatio: 0.66, amp: 22, freq: 0.0035, speed: 0.72, width: 1.8, stroke: 'rgba(233, 148, 25, 0.16)', fill: null },
+        { yRatio: 0.84, amp: 18, freq: 0.0040, speed: -0.54, width: 1.4, stroke: 'rgba(255, 217, 138, 0.12)', fill: null },
       ];
     } else if (isAuthenticatedTheme && !isDark) {
-      // Authenticated Light: Softer yet crisp warm orange/amber waves over peach #FFE1C2
+      // Authenticated Light: Subtle warm amber over #fcf8f1 ivory
       layers = [
-        { yRatio: 0.16, amp: 22, freq: 0.0032, speed: 0.70, width: 2.8, stroke: 'rgba(234, 88, 12, 0.36)', fill: 'rgba(249, 115, 22, 0.065)' },
-        { yRatio: 0.36, amp: 30, freq: 0.0025, speed: -0.55, width: 3.4, stroke: 'rgba(249, 115, 22, 0.44)', fill: 'rgba(255, 117, 24, 0.075)' },
-        { yRatio: 0.55, amp: 26, freq: 0.0036, speed: 0.90, width: 3.0, stroke: 'rgba(194, 65, 12, 0.32)', fill: 'rgba(234, 88, 12, 0.055)' },
-        { yRatio: 0.75, amp: 34, freq: 0.0022, speed: -0.62, width: 3.5, stroke: 'rgba(255, 117, 24, 0.38)', fill: 'rgba(251, 146, 60, 0.055)' },
-        { yRatio: 0.90, amp: 20, freq: 0.0040, speed: 0.80, width: 2.4, stroke: 'rgba(234, 88, 12, 0.30)', fill: null },
+        { yRatio: 0.22, amp: 20, freq: 0.0030, speed: 0.60, width: 1.8, stroke: 'rgba(151, 70, 0, 0.16)', fill: null },
+        { yRatio: 0.44, amp: 25, freq: 0.0024, speed: -0.46, width: 2.1, stroke: 'rgba(151, 70, 0, 0.20)', fill: 'rgba(255, 178, 49, 0.03)' },
+        { yRatio: 0.68, amp: 22, freq: 0.0035, speed: 0.70, width: 1.6, stroke: 'rgba(180, 83, 9, 0.14)', fill: null },
+        { yRatio: 0.86, amp: 16, freq: 0.0040, speed: -0.52, width: 1.3, stroke: 'rgba(151, 70, 0, 0.10)', fill: null },
       ];
     } else if (!isAuthenticatedTheme && isDark) {
-      // Guest Dark: Emerald green waves on dark canvas
+      // Guest Dark: Restrained mint over #090a0b
       layers = [
-        { yRatio: 0.22, amp: 24, freq: 0.0031, speed: 0.72, width: 2.8, stroke: 'rgba(52, 211, 153, 0.34)', fill: 'rgba(16, 185, 129, 0.055)' },
-        { yRatio: 0.39, amp: 32, freq: 0.0024, speed: -0.58, width: 3.4, stroke: 'rgba(16, 185, 129, 0.42)', fill: 'rgba(16, 185, 129, 0.065)' },
-        { yRatio: 0.57, amp: 28, freq: 0.0037, speed: 0.94, width: 3.0, stroke: 'rgba(110, 231, 183, 0.32)', fill: 'rgba(5, 150, 105, 0.045)' },
-        { yRatio: 0.74, amp: 36, freq: 0.0021, speed: -0.64, width: 3.6, stroke: 'rgba(5, 150, 105, 0.28)', fill: 'rgba(16, 185, 129, 0.040)' },
-        { yRatio: 0.87, amp: 22, freq: 0.0042, speed: 0.82, width: 2.2, stroke: 'rgba(167, 243, 208, 0.24)', fill: null },
+        { yRatio: 0.24, amp: 20, freq: 0.0030, speed: 0.62, width: 1.8, stroke: 'rgba(133, 247, 190, 0.15)', fill: null },
+        { yRatio: 0.44, amp: 26, freq: 0.0023, speed: -0.48, width: 2.2, stroke: 'rgba(119, 255, 196, 0.20)', fill: 'rgba(133, 247, 190, 0.02)' },
+        { yRatio: 0.66, amp: 22, freq: 0.0035, speed: 0.72, width: 1.8, stroke: 'rgba(133, 247, 190, 0.14)', fill: null },
+        { yRatio: 0.84, amp: 18, freq: 0.0040, speed: -0.54, width: 1.4, stroke: 'rgba(167, 243, 208, 0.11)', fill: null },
       ];
     } else {
-      // Guest Light: Softer yet crisp emerald waves over pastel light-green canvas
+      // Guest Light: Subtle botanical mint over #fcf8f1 ivory
       layers = [
-        { yRatio: 0.16, amp: 22, freq: 0.0032, speed: 0.70, width: 2.8, stroke: 'rgba(5, 150, 105, 0.36)', fill: 'rgba(16, 185, 129, 0.065)' },
-        { yRatio: 0.36, amp: 30, freq: 0.0025, speed: -0.55, width: 3.4, stroke: 'rgba(16, 185, 129, 0.42)', fill: 'rgba(52, 211, 153, 0.070)' },
-        { yRatio: 0.55, amp: 26, freq: 0.0036, speed: 0.90, width: 3.0, stroke: 'rgba(4, 120, 87, 0.30)', fill: 'rgba(5, 150, 105, 0.050)' },
-        { yRatio: 0.75, amp: 34, freq: 0.0022, speed: -0.62, width: 3.5, stroke: 'rgba(16, 185, 129, 0.36)', fill: 'rgba(52, 211, 153, 0.055)' },
-        { yRatio: 0.90, amp: 20, freq: 0.0040, speed: 0.80, width: 2.4, stroke: 'rgba(5, 150, 105, 0.28)', fill: null },
+        { yRatio: 0.22, amp: 20, freq: 0.0030, speed: 0.60, width: 1.8, stroke: 'rgba(5, 102, 68, 0.15)', fill: null },
+        { yRatio: 0.44, amp: 25, freq: 0.0024, speed: -0.46, width: 2.1, stroke: 'rgba(5, 102, 68, 0.19)', fill: 'rgba(133, 247, 190, 0.03)' },
+        { yRatio: 0.68, amp: 22, freq: 0.0035, speed: 0.70, width: 1.6, stroke: 'rgba(0, 110, 82, 0.13)', fill: null },
+        { yRatio: 0.86, amp: 16, freq: 0.0040, speed: -0.52, width: 1.3, stroke: 'rgba(5, 102, 68, 0.10)', fill: null },
       ];
     }
 
@@ -254,11 +250,11 @@ export default function AudioWaveBackground({ audioAnalyser = null }) {
 
   const glowColor = isAuthenticatedTheme
     ? isDark
-      ? 'radial-gradient(ellipse at 22% 18%, rgba(249, 115, 22, 0.24), transparent 58%), radial-gradient(ellipse at 82% 78%, rgba(255, 117, 24, 0.18), transparent 54%)'
-      : 'radial-gradient(ellipse at 20% 16%, rgba(249, 115, 22, 0.18), transparent 56%), radial-gradient(ellipse at 82% 80%, rgba(251, 146, 60, 0.16), transparent 54%)'
+      ? 'radial-gradient(ellipse at 20% 18%, rgba(255, 178, 49, 0.08), transparent 58%), radial-gradient(ellipse at 82% 80%, rgba(233, 148, 25, 0.06), transparent 54%)'
+      : 'radial-gradient(ellipse at 20% 16%, rgba(255, 178, 49, 0.09), transparent 56%), radial-gradient(ellipse at 82% 80%, rgba(151, 70, 0, 0.04), transparent 54%)'
     : isDark
-    ? 'radial-gradient(ellipse at 22% 18%, rgba(16, 185, 129, 0.22), transparent 58%), radial-gradient(ellipse at 82% 78%, rgba(52, 211, 153, 0.16), transparent 54%)'
-    : 'radial-gradient(ellipse at 20% 16%, rgba(16, 185, 129, 0.16), transparent 56%), radial-gradient(ellipse at 82% 80%, rgba(52, 211, 153, 0.15), transparent 54%)';
+    ? 'radial-gradient(ellipse at 20% 18%, rgba(133, 247, 190, 0.08), transparent 58%), radial-gradient(ellipse at 82% 80%, rgba(119, 255, 196, 0.05), transparent 54%)'
+    : 'radial-gradient(ellipse at 20% 16%, rgba(133, 247, 190, 0.12), transparent 56%), radial-gradient(ellipse at 82% 80%, rgba(5, 102, 68, 0.04), transparent 54%)';
 
   return (
     <div
@@ -274,7 +270,7 @@ export default function AudioWaveBackground({ audioAnalyser = null }) {
         ref={canvasRef}
         data-testid="audio-wave-canvas"
         className={`h-full w-full ${
-          isDark ? 'opacity-95 blur-[3px]' : 'opacity-90 blur-[2px]'
+          isDark ? 'opacity-80 blur-[1.5px]' : 'opacity-70 blur-[1.5px]'
         }`}
       />
     </div>

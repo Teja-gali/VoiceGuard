@@ -1,14 +1,19 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useLocation } from 'react-router-dom';
+import { useLocation, Link } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
+  ArrowRight,
   BarChart3,
+  ChevronDown,
   Fingerprint,
   Info,
   Layers,
+  Mic,
+  Plus,
   Shield,
+  Upload,
   Waves,
   ZoomIn,
   ZoomOut,
@@ -19,6 +24,7 @@ import { useAutoSaveWorkspace } from '../hooks/useAutoSaveWorkspace';
 import {
   analyzeAudioWithAasist,
   getUploadLimitInfo,
+  SUPPORTED_AUDIO_ACCEPT,
   validateAudioFile,
   validateCombinedAudioPayload,
 } from '../services/detectionApi';
@@ -50,6 +56,10 @@ import AnalysisProgressPanel from '../components/AnalysisProgressPanel';
 import DetectionResultCard from '../components/DetectionResultCard';
 import SpeakerResultCard from '../components/SpeakerResultCard';
 import CombinedResultCard from '../components/CombinedResultCard';
+import GoldenMicStage from '../components/GoldenMicStage';
+import ListeningRoomHeader from '../components/ListeningRoomHeader';
+import ListeningErrorState from '../components/ListeningErrorState';
+import MicrophoneRecorderModal from '../components/MicrophoneRecorderModal';
 import { resolveDisplayUsername } from './HomePage';
 
 function extractFormatFromFile(file) {
@@ -81,6 +91,9 @@ export default function QuickAnalysisPage() {
   const [specPalette, setSpecPalette] = useState('viridis'); // 'viridis' | 'adaptive'
   const [cursorReadout, setCursorReadout] = useState(null);
   const [seekPreviewSec, setSeekPreviewSec] = useState(0);
+  const [dspDetailsOpen, setDspDetailsOpen] = useState(false);
+  const [heroRecorderOpen, setHeroRecorderOpen] = useState(false);
+  const [heroDragActive, setHeroDragActive] = useState(false);
 
   const [activeMode, setActiveMode] = useState(null); // 'detection' | 'speaker_verification' | 'combined'
   const [scanMode, setScanMode] = useState('first_window'); // 'first_window' | 'full_recording'
@@ -239,7 +252,7 @@ export default function QuickAnalysisPage() {
     const block = Math.max(1, Math.floor(visibleSamples / bars));
     const barW = w / bars;
 
-    ctx.fillStyle = isAuthenticatedTheme ? '#F97316' : '#10B981';
+    ctx.fillStyle = isAuthenticatedTheme ? '#ffb231' : '#85f7be';
     for (let i = 0; i < bars; i++) {
       let peak = 0;
       const start = i * block;
@@ -772,21 +785,194 @@ export default function QuickAnalysisPage() {
     });
   };
 
+  const isBackendError = Boolean(
+    errorMsg &&
+      /unavailable|failed to fetch|network|timeout|timed out|500|502|503|504|backend/i.test(errorMsg)
+  );
+  const showHeroStage = !targetSlot?.file && !showRefOptional && !refSlot;
+  const uploadLimitInfo = getUploadLimitInfo();
+
   return (
-    <div className="vg-page-bg text-white pt-24 pb-20">
-      <div className="page-shell relative z-10 space-y-6">
-        {/* Header */}
-        <div className="light-band-glass p-6 sm:p-8">
-          <div className="eyebrow mb-3">Unified AI Audio Analysis</div>
-          <h1 className="font-display text-3xl sm:text-5xl font-bold text-white mb-3">
-            Quick Voice Analysis
-          </h1>
-          <p className="text-white/85 text-sm sm:text-base max-w-3xl leading-relaxed">
-            AI voice detection, genuine vocal analysis, signal quality inspection, zoomed time-domain
-            waveforms, 2D STFT spectrograms, pitch metrics, and Quick Scan or Full Recording Scan
-            in one workspace.
-          </p>
+    <div className="vg-page-bg pt-20 pb-16 min-h-screen flex flex-col">
+      {showHeroStage ? (
+        /* Full-width golden-wave hero matching VoiceGuard microphone with golden soundwaves.png */
+        <div
+          className="flex-1 flex flex-col justify-between w-full relative z-10"
+          data-testid="quick-analysis-hero-stage"
+          onDragOver={(e) => {
+            e.preventDefault();
+            setHeroDragActive(true);
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget)) setHeroDragActive(false);
+          }}
+          onDrop={(e) => {
+            e.preventDefault();
+            setHeroDragActive(false);
+            const file = e.dataTransfer.files?.[0];
+            if (file) handleSelectTarget(file);
+          }}
+        >
+          <div className="pt-6 sm:pt-10 px-4 text-center space-y-2.5 max-w-2xl mx-auto">
+            <h1
+              className="font-display font-bold tracking-[-0.045em] leading-[1.04] text-[var(--vg-fg)]"
+              style={{ fontSize: 'clamp(36px, 5vw, 62px)' }}
+            >
+              Check a{' '}
+              <em className="vg-accent-serif font-normal italic" style={{ fontStyle: 'italic' }}>
+                voice
+              </em>
+            </h1>
+            <p className="text-sm sm:text-base text-[var(--vg-sub)] leading-relaxed">
+              Record a clip or upload audio to check for signs of AI generation.
+            </p>
+            {reanalyzeNotice && (
+              <div className="mt-3 inline-flex items-start gap-2 rounded-xl border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] px-3.5 py-2 text-xs text-[var(--vg-fg)] text-left max-w-xl">
+                <Info className="h-4 w-4 text-[var(--vg-ink-accent)] flex-shrink-0 mt-0.5" />
+                <span>{reanalyzeNotice}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Edge-to-edge Golden Wave Microphone */}
+          <div className="w-full my-2 sm:my-4">
+            <GoldenMicStage
+              variant="hero"
+              dragActive={heroDragActive}
+              onClick={() => {
+                cancelInFlight();
+                setErrorMsg('');
+                setHeroRecorderOpen(true);
+              }}
+              ariaLabel="Start voice recording"
+              testId="hero-golden-mic-stage"
+              buttonTestId="hero-mic-circle-btn"
+            />
+          </div>
+
+          {/* Equal-Visibility Actions + Drag/Drop Hint */}
+          <div className="px-4 flex flex-col items-center gap-3.5 w-full max-w-xl mx-auto pb-8">
+            <div className="w-full grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <button
+                type="button"
+                onClick={() => {
+                  cancelInFlight();
+                  setErrorMsg('');
+                  setHeroRecorderOpen(true);
+                }}
+                data-testid="quick-hero-record-btn"
+                className="btn-primary w-full min-h-[52px] text-[15px]"
+              >
+                <Mic className="h-4 w-4" />
+                <span>Record audio</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => document.getElementById('quick-hero-upload-input')?.click()}
+                data-testid="quick-hero-upload-btn"
+                style={{ borderColor: 'var(--vg-ink-accent)' }}
+                className="btn-secondary w-full min-h-[52px] text-[15px]"
+              >
+                <Upload className="h-4 w-4" />
+                <span>Upload audio</span>
+              </button>
+            </div>
+
+            <input
+              id="quick-hero-upload-input"
+              type="file"
+              accept={SUPPORTED_AUDIO_ACCEPT}
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                if (file) handleSelectTarget(file);
+                e.target.value = '';
+              }}
+            />
+
+            <p className="text-xs sm:text-sm text-[var(--vg-sub)] text-center">
+              or drop an audio file here
+              <span className="block text-[11px] text-[var(--vg-muted)] mt-1">
+                WAV, WebM, MP3, OGG, M4A, FLAC &middot; Max {uploadLimitInfo.limitLabel} (0.5s&ndash;120s)
+              </span>
+            </p>
+
+            {errorMsg && (
+              <div
+                role="alert"
+                className="w-full p-3 rounded-xl bg-red-500/15 border border-red-400/40 text-xs sm:text-sm text-[var(--vg-fg)] flex items-start gap-2"
+              >
+                <AlertTriangle className="h-4 w-4 text-red-400 flex-shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            )}
+          </div>
+
+          {/* Subtle bottom hairline bar matching reference image */}
+          <div className="w-full border-t border-[var(--vg-line-soft)] mt-auto">
+            <div className="page-shell max-w-[1280px] mx-auto py-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-4">
+                <button
+                  type="button"
+                  onClick={() => setShowRefOptional(true)}
+                  data-testid="quick-add-reference-btn"
+                  className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-semibold text-[var(--vg-fg)] hover:text-[var(--vg-ink-accent)] transition"
+                >
+                  <Plus className="h-4 w-4" />
+                  Add reference voice
+                </button>
+                <Link
+                  to="/audio-comparison"
+                  className="inline-flex items-center gap-1 text-xs sm:text-sm text-[var(--vg-sub)] hover:text-[var(--vg-fg)] transition"
+                >
+                  Compare two voices <ArrowRight className="h-3.5 w-3.5" />
+                </Link>
+              </div>
+
+              <div className="inline-flex rounded-full border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] p-1 text-xs">
+                <button
+                  type="button"
+                  onClick={() => setScanMode('first_window')}
+                  data-testid="scan-mode-quick-btn"
+                  className={`px-3.5 py-1.5 rounded-full font-semibold transition ${
+                    scanMode === 'first_window'
+                      ? 'bg-[var(--vg-a)] text-[#111111]'
+                      : 'text-[var(--vg-sub)] hover:text-[var(--vg-fg)]'
+                  }`}
+                >
+                  Quick Scan
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setScanMode('full_recording')}
+                  data-testid="scan-mode-full-btn"
+                  className={`px-3.5 py-1.5 rounded-full font-semibold transition ${
+                    scanMode === 'full_recording'
+                      ? 'bg-[var(--vg-a)] text-[#111111]'
+                      : 'text-[var(--vg-sub)] hover:text-[var(--vg-fg)]'
+                  }`}
+                >
+                  Full Recording
+                </button>
+              </div>
+            </div>
+          </div>
+
         </div>
+      ) : (
+      <div className="page-shell relative z-10 max-w-[1040px] mx-auto space-y-6 w-full">
+        <ListeningRoomHeader
+          lead="Quick voice"
+          accent="analysis"
+          actions={
+            <Link
+              to="/audio-comparison"
+              className="btn-secondary text-xs sm:text-sm py-2 px-4 min-h-[40px]"
+            >
+              Compare two voices <ArrowRight className="h-4 w-4" />
+            </Link>
+          }
+        />
 
         {reanalyzeNotice && (
           <div className="glass-card p-4 border border-brand-400/40 text-xs sm:text-sm text-white flex items-start gap-2.5">
@@ -848,34 +1034,22 @@ export default function QuickAnalysisPage() {
           {/* Optional Reference Voice */}
           <div className="space-y-3">
             {!showRefOptional && !refSlot ? (
-              <div className="glass-card p-6 flex flex-col justify-between h-full">
+              <div className="rounded-2xl border border-dashed border-[var(--vg-line)] p-6 flex flex-col justify-between h-full gap-4">
                 <div>
-                  <div className="flex items-center justify-between gap-2 mb-3">
-                    <span className="eyebrow">Optional Two-Audio Check</span>
-                    <span className="text-xs text-white/65">Identity + Combined</span>
-                  </div>
-                  <h2 className="text-lg font-bold text-white mb-2 flex items-center gap-2">
+                  <h2 className="font-display text-lg font-bold text-[var(--vg-fg)] mb-1.5 flex items-center gap-2">
                     <Fingerprint className="h-5 w-5 text-brand-300" />
-                    Add Optional Reference Recording
+                    Optional reference voice
                   </h2>
-                  <p className="text-xs sm:text-sm text-white/80 leading-relaxed mb-4">
-                    Optionally attach a known human reference recording to run combined deepfake
-                    detection and identity matching, or use the dedicated Audio Comparison page.
+                  <p className="text-xs sm:text-sm text-[var(--vg-sub)] leading-relaxed">
+                    Attach a known reference recording to compare speaker identity alongside deepfake detection.
                   </p>
-                  <div className="rounded-xl bg-black/25 border border-white/10 p-3 text-xs text-white/75 flex items-start gap-2 mb-5">
-                    <Info className="h-4 w-4 text-brand-300 flex-shrink-0 mt-0.5" />
-                    <span>
-                      Single-recording analysis runs AASIST deepfake detection only and never
-                      invents speaker identity claims.
-                    </span>
-                  </div>
                 </div>
                 <button
                   type="button"
                   onClick={() => setShowRefOptional(true)}
-                  className="btn-secondary w-full py-3"
+                  className="btn-secondary w-full py-2.5 text-sm"
                 >
-                  <Fingerprint className="h-4 w-4" /> Attach Reference Recording
+                  <Fingerprint className="h-4 w-4" /> Attach reference
                 </button>
               </div>
             ) : (
@@ -909,19 +1083,31 @@ export default function QuickAnalysisPage() {
           </div>
         </div>
 
-        {/* Integrated Interactive Waveform, STFT Spectrogram, Pitch & Frequency Inspector */}
+        {/* Integrated Interactive Waveform, STFT Spectrogram, Pitch & Frequency Inspector (accessible View details) */}
         {targetBuffer && (
-          <div className="glass-card p-6 space-y-5" data-testid="integrated-dsp-panel">
+          <div className="glass-card p-5 sm:p-6 space-y-4" data-testid="integrated-dsp-panel">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-base sm:text-lg font-bold text-white flex items-center gap-2">
-                <Waves className="h-5 w-5 text-brand-300" />
-                Waveform Visualization, Spectrogram &amp; Acoustic Metrics
-              </h2>
+              <button
+                type="button"
+                onClick={() => setDspDetailsOpen((open) => !open)}
+                aria-expanded={dspDetailsOpen}
+                aria-controls="quick-dsp-details-panel"
+                data-testid="quick-dsp-view-details-btn"
+                className="inline-flex items-center gap-2 text-base font-bold text-[var(--vg-fg)] hover:opacity-80 transition"
+              >
+                <Waves className="h-5 w-5 text-[var(--vg-ink-accent)]" />
+                <span>{dspDetailsOpen ? 'Hide signal details' : 'View details (waveform & spectrogram)'}</span>
+                <ChevronDown
+                  className={`h-4 w-4 transition-transform duration-200 ${dspDetailsOpen ? 'rotate-180' : ''}`}
+                />
+              </button>
               <span className="text-xs px-2.5 py-1 rounded-full bg-white/[0.08] border border-white/15 text-white/80">
-                Measured Signal Properties (Separate from Neural Models)
+                Measured signal properties
               </span>
             </div>
 
+            {dspDetailsOpen && (
+              <div id="quick-dsp-details-panel" className="space-y-5">
             <div className="grid lg:grid-cols-2 gap-5">
               {/* Interactive Zoomed Waveform */}
               <div className="rounded-xl bg-black/35 border border-white/10 p-3.5 space-y-2.5">
@@ -1042,41 +1228,36 @@ export default function QuickAnalysisPage() {
                 </div>
               </div>
             )}
+              </div>
+            )}
           </div>
         )}
 
         {/* Action Panel */}
-        <div className="glass-card p-6 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <h2 className="text-lg font-bold text-white flex items-center gap-2">
-              <Activity className="h-5 w-5 text-brand-300" />
-              Run Backend AI Analysis
-            </h2>
-            <span className="text-xs text-white/70">
-              {refSlot?.file
-                ? 'Target & Reference loaded — Combined or Single scan ready'
-                : scanMode === 'full_recording'
-                ? 'Full Recording Scan — evaluates all sequential ~4.04s windows'
-                : 'Quick Scan — scores baseline ~4.04s AASIST window'}
-            </span>
-          </div>
-
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 rounded-xl bg-black/25 border border-white/10 p-3 text-xs">
+        <div className="border-y border-[var(--vg-line-soft)] py-6 space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <div>
-              <span className="font-semibold text-white">Scan Mode (Beta AI):</span>{' '}
-              <span className="text-white/70">
-                Quick Scan scores the validated ~4.04s ASVspoof2019-LA baseline. Full Recording Scan is experimental and may occasionally flag longer genuine speech as synthetic.
-              </span>
+              <h2 className="font-display text-lg font-bold text-[var(--vg-fg)] flex items-center gap-2">
+                <Activity className="h-5 w-5 text-brand-300" />
+                Run analysis
+              </h2>
+              <p className="text-xs text-[var(--vg-muted)] mt-0.5">
+                {refSlot?.file
+                  ? 'Target and reference ready for combined or single scan.'
+                  : scanMode === 'full_recording'
+                  ? 'Full Scan evaluates sequential ~4.04s windows (Beta — may flag longer genuine speech).'
+                  : 'Quick Scan scores the baseline ~4.04s window.'}
+              </p>
             </div>
-            <div className="inline-flex rounded-lg bg-black/40 border border-white/10 p-1 self-start sm:self-auto flex-shrink-0">
+            <div className="inline-flex rounded-lg border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] p-1 self-start sm:self-auto flex-shrink-0 text-xs">
               <button
                 type="button"
                 onClick={() => setScanMode('first_window')}
                 data-testid="scan-mode-quick-btn"
                 className={`px-3 py-1.5 rounded-md font-semibold transition ${
                   scanMode === 'first_window'
-                    ? 'bg-brand-500 text-white'
-                    : 'text-white/70 hover:text-white'
+                    ? 'bg-[var(--vg-a)] text-[#111111]'
+                    : 'text-[var(--vg-sub)] hover:text-[var(--vg-fg)]'
                 }`}
               >
                 Quick Scan
@@ -1087,11 +1268,11 @@ export default function QuickAnalysisPage() {
                 data-testid="scan-mode-full-btn"
                 className={`px-3 py-1.5 rounded-md font-semibold transition ${
                   scanMode === 'full_recording'
-                    ? 'bg-brand-500 text-white'
-                    : 'text-white/70 hover:text-white'
+                    ? 'bg-[var(--vg-a)] text-[#111111]'
+                    : 'text-[var(--vg-sub)] hover:text-[var(--vg-fg)]'
                 }`}
               >
-                Full Recording Scan
+                Full Recording
               </button>
             </div>
           </div>
@@ -1169,15 +1350,31 @@ export default function QuickAnalysisPage() {
             </div>
           )}
 
-          {errorMsg && (
-            <div
-              role="alert"
-              className="p-3.5 rounded-xl bg-red-500/20 border border-red-400/40 text-red-100 text-sm flex items-start gap-2"
-            >
-              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-              <span>{errorMsg}</span>
-            </div>
-          )}
+          {errorMsg &&
+            (isBackendError ? (
+              <ListeningErrorState
+                compact
+                title="Analysis request failed"
+                message={errorMsg}
+                onRetry={
+                  targetSlot?.file
+                    ? () =>
+                        executeAnalysis(
+                          activeMode || (refSlot?.file ? 'combined' : 'detection')
+                        )
+                    : null
+                }
+                retrying={analyzing}
+              />
+            ) : (
+              <div
+                role="alert"
+                className="p-3.5 rounded-xl bg-red-500/15 border border-red-400/40 text-red-100 text-sm flex items-start gap-2"
+              >
+                <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                <span>{errorMsg}</span>
+              </div>
+            ))}
 
           <AnimatePresence>
             {analyzing && (
@@ -1263,6 +1460,14 @@ export default function QuickAnalysisPage() {
           )}
         </AnimatePresence>
       </div>
+      )}
+
+      <MicrophoneRecorderModal
+        isOpen={heroRecorderOpen}
+        onClose={() => setHeroRecorderOpen(false)}
+        onRecorded={(file, elapsedMs) => handleSelectTarget(file, elapsedMs)}
+        roleLabel="Quick Voice Analysis"
+      />
     </div>
   );
 }

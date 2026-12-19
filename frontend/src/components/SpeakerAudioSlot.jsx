@@ -13,6 +13,7 @@ import {
   Upload,
 } from 'lucide-react';
 import { WaveformVisualizer } from './AudioVisualizer';
+import GoldenMicStage from './GoldenMicStage';
 import MicrophoneRecorderModal from './MicrophoneRecorderModal';
 import { useAudio, useAudioAnalyzer } from '../hooks/useAudio';
 import { SUPPORTED_AUDIO_ACCEPT, getUploadLimitInfo } from '../services/detectionApi';
@@ -214,7 +215,7 @@ export default function SpeakerAudioSlot({
           )}
         </div>
 
-        {/* Dropzone */}
+        {/* Golden Wave Microphone Stage (compact, borderless aesthetic) + Equal Record/Upload Actions */}
         <div
           onDragOver={(e) => {
             e.preventDefault();
@@ -230,20 +231,50 @@ export default function SpeakerAudioSlot({
               onSelectFile(file);
             }
           }}
-          onClick={() => document.getElementById(inputId)?.click()}
-          className={`border-2 border-dashed rounded-2xl p-5 text-center cursor-pointer transition-all duration-300 ${
-            dragActive
-              ? 'border-brand-400 bg-brand-500/10'
-              : slotState?.url
-              ? 'border-brand-400/50 hover:bg-white/[0.03]'
-              : 'border-white/20 hover:border-brand-500/50 hover:bg-white/[0.03]'
+          className={`transition-all duration-200 ${
+            dragActive ? 'rounded-2xl ring-2 ring-dashed ring-[var(--vg-ink-accent)] bg-[var(--vg-subtle-bg)]' : ''
           }`}
         >
-          <Upload className="h-7 w-7 text-brand-400 mx-auto mb-2" />
-          <p className="text-white font-medium text-sm mb-1">{uploadPrompt}</p>
-          <p className="text-white/55 text-xs">
-            WAV, WebM, MP3, OGG, M4A, FLAC &middot; Max {uploadLimit.limitLabel}/request (0.5s&ndash;120s)
+          {!slotState?.url && (
+            <div className="-mx-2 sm:-mx-4 mb-3">
+              <GoldenMicStage
+                variant="compact"
+                onClick={handleOpenRecorder}
+                ariaLabel={`Record ${roleLabel}`}
+                dragActive={dragActive}
+                testId={`${inputId}-mic-stage`}
+                buttonTestId={`${inputId}-mic-circle-btn`}
+              />
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <button
+              type="button"
+              onClick={handleOpenRecorder}
+              data-testid={`${inputId}-record-btn`}
+              className="btn-primary w-full min-h-[48px] text-[15px]"
+            >
+              <Mic className="h-4 w-4" />
+              <span>{recordButtonLabel || 'Record audio'}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => document.getElementById(inputId)?.click()}
+              data-testid={`${inputId}-upload-btn`}
+              style={{ borderColor: 'var(--vg-ink-accent)' }}
+              className="btn-secondary w-full min-h-[48px] text-[15px]"
+            >
+              <Upload className="h-4 w-4" />
+              <span>Upload audio</span>
+            </button>
+          </div>
+
+          <p className="mt-3 text-center text-xs text-[var(--vg-sub)]">
+            {uploadPrompt || 'or drop an audio file here'} &middot; WAV, WebM, MP3, OGG, M4A, FLAC &middot; Max {uploadLimit.limitLabel} (0.5s&ndash;120s)
           </p>
+
           <input
             id={inputId}
             type="file"
@@ -258,19 +289,6 @@ export default function SpeakerAudioSlot({
               e.target.value = '';
             }}
           />
-        </div>
-
-        {/* Exact Recording Overlay Launcher */}
-        <div className="mt-4">
-          <button
-            type="button"
-            onClick={handleOpenRecorder}
-            data-testid={`${inputId}-record-btn`}
-            className="w-full py-2.5 rounded-xl text-sm font-medium transition-all duration-300 flex items-center justify-center gap-2 bg-white/10 hover:bg-white/20 text-white border border-white/20"
-          >
-            <Mic className="h-4 w-4 text-brand-300" />
-            {recordButtonLabel || `Record ${roleLabel}`}
-          </button>
         </div>
 
         {/* Completed Audio / Recording Preview, Seek Bar, Quality & Re-record */}
@@ -303,7 +321,8 @@ export default function SpeakerAudioSlot({
                 onClick={() => (audio.isPlaying ? audio.pause() : audio.play())}
                 aria-label={audio.isPlaying ? `Pause ${roleLabel}` : `Play ${roleLabel}`}
                 data-testid={`${inputId}-play-btn`}
-                className="h-11 w-11 rounded-full bg-brand-600 hover:bg-brand-500 flex items-center justify-center text-white shadow-lg shadow-brand-500/30 transition flex-shrink-0"
+                style={{ backgroundColor: 'var(--vg-a)', color: '#111111' }}
+                className="h-11 w-11 rounded-full hover:brightness-95 flex items-center justify-center transition flex-shrink-0"
               >
                 {audio.isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
               </motion.button>

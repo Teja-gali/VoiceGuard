@@ -1,7 +1,9 @@
+import { useState } from 'react';
 import { motion } from 'framer-motion';
 import {
   AlertTriangle,
   CheckCircle2,
+  ChevronDown,
   Clock,
   Cpu,
   Fingerprint,
@@ -47,8 +49,16 @@ const RISK_STYLES = {
 };
 
 function AuthenticityMiniCard({ title, data, meta }) {
-  const isGenuine = data?.result === 'genuine';
+  const isInconclusive = Boolean(data?.is_inconclusive);
+  const isGenuine = !isInconclusive && data?.result === 'genuine';
   const windowAdjusted = Boolean(data?.was_padded || data?.was_trimmed);
+  const displayLabel = isInconclusive
+    ? 'Inconclusive'
+    : isGenuine
+    ? 'Likely genuine'
+    : data?.result === 'spoof'
+    ? 'Likely AI-generated'
+    : 'Inconclusive';
 
   return (
     <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5 flex flex-col justify-between gap-4">
@@ -63,18 +73,20 @@ function AuthenticityMiniCard({ title, data, meta }) {
         </div>
 
         <div className="flex items-center gap-2.5 mb-3">
-          {isGenuine ? (
+          {isInconclusive ? (
+            <AlertTriangle className="h-5 w-5 text-amber-400 flex-shrink-0" />
+          ) : isGenuine ? (
             <CheckCircle2 className="h-5 w-5 text-brand-400 flex-shrink-0" />
           ) : (
             <AlertTriangle className="h-5 w-5 text-red-400 flex-shrink-0" />
           )}
           <span
             data-testid={`combined-${title.toLowerCase().includes('reference') ? 'ref' : 'suspected'}-verdict`}
-            className={`text-xl font-bold capitalize ${
-              isGenuine ? 'text-brand-300' : 'text-red-300'
+            className={`text-xl font-bold ${
+              isInconclusive ? 'text-amber-300' : isGenuine ? 'text-brand-300' : 'text-red-300'
             }`}
           >
-            {data?.result || 'unknown'}
+            {displayLabel}
           </span>
         </div>
 
@@ -237,6 +249,8 @@ export default function CombinedResultCard({
   isAuthenticated = false,
   onReset,
 }) {
+  const [detailsOpen, setDetailsOpen] = useState(false);
+
   if (!analysis) return null;
 
   const riskStyle = RISK_STYLES[analysis.risk_level] || RISK_STYLES.medium;
@@ -362,8 +376,26 @@ export default function CombinedResultCard({
         />
       </div>
 
-      {/* Processing Time & Audio Metadata */}
-      <div className="grid md:grid-cols-2 gap-4">
+      {/* Accessible View details disclosure for technical outputs, timings, timeline & limitations */}
+      <div>
+        <button
+          type="button"
+          onClick={() => setDetailsOpen((open) => !open)}
+          aria-expanded={detailsOpen}
+          aria-controls="combined-details-panel"
+          data-testid="combined-view-details-btn"
+          className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--vg-fg)] underline underline-offset-[5px] decoration-[var(--vg-line)] hover:opacity-80 transition py-1"
+        >
+          <span>{detailsOpen ? 'Hide details' : 'View details'}</span>
+          <ChevronDown
+            className={`h-4 w-4 transition-transform duration-200 ${detailsOpen ? 'rotate-180' : ''}`}
+          />
+        </button>
+
+        {detailsOpen && (
+          <div id="combined-details-panel" className="mt-4 space-y-5">
+            {/* Processing Time & Audio Metadata */}
+            <div className="grid md:grid-cols-2 gap-4">
         <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-5">
           <h4 className="font-semibold text-white text-sm mb-3 flex items-center gap-2">
             <Clock className="h-4 w-4 text-brand-400" />
@@ -461,6 +493,9 @@ export default function CombinedResultCard({
       <div className="rounded-2xl border border-amber-400/35 bg-amber-500/15 p-4 text-xs text-white/85 leading-relaxed">
         <span className="font-semibold text-amber-200">Model &amp; Pipeline Limitations: </span>
         {analysis.limitations}
+      </div>
+          </div>
+        )}
       </div>
 
       <AnalysisResultActionsBar

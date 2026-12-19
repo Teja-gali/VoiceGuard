@@ -5,7 +5,7 @@ import {
   AudioLines,
   Play,
   Pause,
-  ChevronRight,
+  ArrowRight,
   Layers,
   ArrowRightLeft,
   Fingerprint,
@@ -44,6 +44,8 @@ import SpeakerAudioSlot from '../../components/SpeakerAudioSlot';
 import AnalysisProgressPanel from '../../components/AnalysisProgressPanel';
 import SpeakerResultCard from '../../components/SpeakerResultCard';
 import CombinedResultCard from '../../components/CombinedResultCard';
+import ListeningRoomHeader from '../../components/ListeningRoomHeader';
+import ListeningErrorState from '../../components/ListeningErrorState';
 import { resolveDisplayUsername } from '../HomePage';
 
 export default function AudioComparisonFeature() {
@@ -474,34 +476,36 @@ export default function AudioComparisonFeature() {
   const waveImgB = waveB ? renderWaveformSnapshotDataUrl(waveB.waveform, { isAuthenticated: isAuthenticatedTheme, durationSec: acousticsB?.duration_sec }) : null;
   const specImgB = specB ? renderSpectrogramSnapshotDataUrl(specB, { isAuthenticated: isAuthenticatedTheme }) : null;
 
+  const isBackendError = Boolean(
+    errorMsg &&
+      /unavailable|failed to fetch|network|timeout|timed out|500|502|503|504|backend/i.test(errorMsg)
+  );
+
   return (
-    <div className="vg-page-bg text-white pt-24 pb-16">
-      <div className="page-shell relative z-10 max-w-6xl mx-auto">
-        <div className="flex flex-wrap items-center gap-2 text-sm text-white/75 mb-6">
-          <Link to="/home" className="hover:text-white transition">Home</Link>
-          <ChevronRight className="h-4 w-4" />
-          <span className="text-white font-semibold">Audio Comparison</span>
-        </div>
-
-        <div className="light-band-glass p-6 sm:p-8 mb-8">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-6">
-            <div>
-              <div className="eyebrow mb-2">Unified Comparison Workspace · AASIST + ECAPA-TDNN</div>
-              <h1 className="text-3xl sm:text-4xl font-display font-bold text-white flex items-center gap-3">
-                <AudioLines className="h-9 w-9 text-brand-300" />
-                Audio Comparison
-              </h1>
-              <p className="mt-2 text-white/85 max-w-2xl text-sm sm:text-base">
-                Compare two audio recordings for speaker identity similarity, individual voice
-                authenticity, signal quality, pitch, waveforms, and 2D STFT spectrograms.
-              </p>
-            </div>
-
-            <Link to="/quick-analysis" className="btn-secondary text-sm self-start md:self-auto">
-              <Shield className="h-4 w-4" /> Quick Voice Analysis
+    <div className="vg-page-bg pt-20 pb-20">
+      <div className="page-shell relative z-10 max-w-[1160px] mx-auto space-y-6">
+        <ListeningRoomHeader
+          lead="Audio"
+          accent="comparison"
+          actions={
+            <Link to="/quick-analysis" className="btn-secondary text-xs sm:text-sm py-2 px-4 min-h-[40px]">
+              Quick Analysis <ArrowRight className="h-4 w-4" />
             </Link>
-          </div>
-        </div>
+          }
+        />
+
+        {errorMsg && !(trackA && trackB) &&
+          (isBackendError ? (
+            <ListeningErrorState compact title="Comparison request failed" message={errorMsg} />
+          ) : (
+            <div
+              role="alert"
+              className="p-3.5 rounded-xl bg-red-500/15 border border-red-400/40 text-red-100 text-xs sm:text-sm flex items-start gap-2"
+            >
+              <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+              <span>{errorMsg}</span>
+            </div>
+          ))}
 
         {reanalyzeNotice && (
           <div className="glass-card p-4 mb-6 border border-brand-400/40 text-xs sm:text-sm text-white flex items-start gap-2.5">
@@ -651,12 +655,12 @@ export default function AudioComparisonFeature() {
                   {isPlayingSync ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
                   {isPlayingSync ? 'Pause Sync Playback' : 'Play Both in Sync'}
                 </button>
-                <div className="inline-flex rounded-lg bg-black/40 border border-white/10 p-1 text-xs">
+            <div className="inline-flex rounded-lg border border-[var(--vg-line)] bg-[var(--vg-subtle-bg)] p-1 text-xs">
                   <button
                     type="button"
                     onClick={() => setScanMode('first_window')}
                     className={`px-2.5 py-1 rounded-md font-semibold ${
-                      scanMode === 'first_window' ? 'bg-brand-500 text-white' : 'text-white/70'
+                      scanMode === 'first_window' ? 'bg-[var(--vg-a)] text-[#111111]' : 'text-[var(--vg-sub)]'
                     }`}
                   >
                     Quick Scan
@@ -665,7 +669,7 @@ export default function AudioComparisonFeature() {
                     type="button"
                     onClick={() => setScanMode('full_recording')}
                     className={`px-2.5 py-1 rounded-md font-semibold ${
-                      scanMode === 'full_recording' ? 'bg-brand-500 text-white' : 'text-white/70'
+                      scanMode === 'full_recording' ? 'bg-[var(--vg-a)] text-[#111111]' : 'text-[var(--vg-sub)]'
                     }`}
                   >
                     Full Scan
@@ -730,57 +734,70 @@ export default function AudioComparisonFeature() {
               />
             )}
 
-            {errorMsg && (
-              <div
-                role="alert"
-                className="p-3 rounded-xl bg-red-500/20 border border-red-400/40 text-red-100 text-xs flex items-start gap-2"
-              >
-                <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
-                <span>{errorMsg}</span>
-              </div>
-            )}
+            {errorMsg &&
+              (isBackendError ? (
+                <ListeningErrorState
+                  compact
+                  title="Comparison request failed"
+                  message={errorMsg}
+                  onRetry={() => runBackendVerification(neuralMode || 'combined')}
+                  retrying={runningNeural}
+                />
+              ) : (
+                <div
+                  role="alert"
+                  className="p-3 rounded-xl bg-red-500/15 border border-red-400/40 text-red-100 text-xs flex items-start gap-2"
+                >
+                  <AlertTriangle className="h-4 w-4 flex-shrink-0 mt-0.5" />
+                  <span>{errorMsg}</span>
+                </div>
+              ))}
           </div>
         )}
 
         {comparison && (
-          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-6 mb-8">
-            <div className="glass-card p-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 mb-4">
-                <h3 className="text-lg font-bold text-white flex items-center gap-2">
+          <motion.div initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
+            <div className="border-y border-[var(--vg-line-soft)] py-6 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <h3 className="font-display text-lg font-bold text-[var(--vg-fg)] flex items-center gap-2">
                   <ArrowRightLeft className="h-5 w-5 text-brand-300" />
-                  Acoustic &amp; Frequency Delta Summary
+                  Acoustic delta summary
                 </h3>
                 {!neuralResult && (
                   <button
                     type="button"
                     onClick={handleDownloadComparisonPdf}
-                    className="btn-secondary py-2 px-4 text-xs"
+                    className="btn-secondary py-2 px-4 min-h-[38px] text-xs"
                   >
-                    <Download className="h-4 w-4" /> Download Signal Comparison PDF
+                    <Download className="h-4 w-4" /> Download Signal PDF
                   </button>
                 )}
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-4 gap-4">
-                <div className="p-4 rounded-xl border border-white/15 bg-black/25 text-center">
-                  <div className="text-xs text-white/65 mb-1">Duration Delta</div>
-                  <div className="text-xl font-bold text-white">{comparison.durationDiff}s</div>
+              <div className="grid grid-cols-2 sm:grid-cols-4 sm:divide-x divide-y sm:divide-y-0 divide-[var(--vg-line-soft)]">
+                <div className="py-3 sm:pr-5">
+                  <div className="text-xs text-[var(--vg-muted)] mb-1">Duration delta</div>
+                  <div className="font-display text-2xl font-bold text-[var(--vg-fg)] tabular-nums">
+                    {comparison.durationDiff}s
+                  </div>
                 </div>
-                <div className="p-4 rounded-xl border border-white/15 bg-black/25 text-center">
-                  <div className="text-xs text-white/65 mb-1">Peak Amplitude Diff</div>
-                  <div className="text-xl font-bold text-white">{comparison.peakDiff} dBFS</div>
+                <div className="py-3 sm:px-5">
+                  <div className="text-xs text-[var(--vg-muted)] mb-1">Peak amplitude diff</div>
+                  <div className="font-display text-2xl font-bold text-[var(--vg-fg)] tabular-nums">
+                    {comparison.peakDiff} dBFS
+                  </div>
                 </div>
-                <div className="p-4 rounded-xl border border-white/15 bg-black/25 text-center">
-                  <div className="text-xs text-white/65 mb-1">Pitch (F0) Delta</div>
-                  <div className="text-xl font-bold text-white">
+                <div className="py-3 sm:px-5">
+                  <div className="text-xs text-[var(--vg-muted)] mb-1">Pitch (F0) delta</div>
+                  <div className="font-display text-2xl font-bold text-[var(--vg-fg)] tabular-nums">
                     {acousticsA?.estimated_f0_hz && acousticsB?.estimated_f0_hz
                       ? `${Math.abs(acousticsA.estimated_f0_hz - acousticsB.estimated_f0_hz).toFixed(1)} Hz`
                       : 'N/A'}
                   </div>
                 </div>
-                <div className="p-4 rounded-xl border border-white/15 bg-black/25 text-center">
-                  <div className="text-xs text-white/65 mb-1">DSP Spectral Cosine</div>
-                  <div className="text-xl font-bold text-brand-300">
+                <div className="py-3 sm:pl-5">
+                  <div className="text-xs text-[var(--vg-muted)] mb-1">DSP spectral cosine</div>
+                  <div className="font-display text-2xl font-bold text-brand-300 tabular-nums">
                     {(1 - (comparison.verification.distance ?? 1)).toFixed(3)}
                   </div>
                 </div>
