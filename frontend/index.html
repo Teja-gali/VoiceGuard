@@ -62,7 +62,7 @@
   </head>
   <body>
     <div id="root"></div>
-    <!-- Present only on a plain first visit. React loads underneath the dialog. -->
+    <!-- First home visit or explicit replay. React loads underneath the dialog. -->
     <dialog id="vg-intro" aria-labelledby="vg-intro-title">
       <svg viewBox="0 0 1000 300" preserveAspectRatio="none" aria-hidden="true"></svg>
       <div class="intro-title" id="vg-intro-title">
@@ -75,14 +75,13 @@
     <script>
       (() => {
         const intro = document.getElementById('vg-intro');
-        const key = 'voiceguard.intro.seen.v1';
+        const key = 'voiceguard.intro.seen.v2';
+        const replay = location.search === '?intro=1';
         if (!['/', '/home', '/home/'].includes(location.pathname) ||
-            location.hash || location.search || !intro.showModal ||
-            matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+            location.hash || (location.search && !replay) || !intro.showModal) return;
         try {
-          if (localStorage.getItem(key)) return;
-          localStorage.setItem(key, '1');
-        } catch { return; }
+          if (!replay && localStorage.getItem(key)) return;
+        } catch { /* Private browsing may restrict storage. */ }
 
         const waves = intro.querySelector('svg');
         for (let i = 0; i < 28; i++) {
@@ -95,14 +94,37 @@
         }
         intro.showModal();
         const close = () => intro.close();
-        const slide = setTimeout(() => intro.classList.add('leaving'), 5000);
-        const finish = setTimeout(close, 5430);
+        const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+        let slide, finish;
+        function startTimer() {
+          if (document.hidden) {
+            clearTimeout(slide);
+            return;
+          }
+          if (!intro.open) return;
+          slide = setTimeout(() => {
+            if (reduced.matches) return close();
+            intro.classList.add('leaving');
+            finish = setTimeout(close, 430);
+          }, 5000);
+        }
+        document.addEventListener('visibilitychange', startTimer);
+        startTimer();
         intro.addEventListener('click', close);
-        window.addEventListener('pagehide', close, { once: true });
+        window.addEventListener('pagehide', onLeave, { once: true });
+        let leaving = false;
+        function onLeave() {
+          leaving = true;
+          close();
+        }
         intro.onclose = () => {
           clearTimeout(slide);
           clearTimeout(finish);
-          window.removeEventListener('pagehide', close);
+          document.removeEventListener('visibilitychange', startTimer);
+          window.removeEventListener('pagehide', onLeave);
+          if (!leaving && !document.hidden) {
+            try { localStorage.setItem(key, '1'); } catch { /* Optional preference. */ }
+          }
           intro.remove();
         };
       })();
