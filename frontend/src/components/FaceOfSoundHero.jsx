@@ -58,8 +58,7 @@ export default function FaceOfSoundHero({
   const heroRef = useRef(null);
   const artRef = useRef(null);
   const ribbonRef = useRef(null);
-  const imgDarkRef = useRef(null);
-  const imgLightRef = useRef(null);
+  const faceRef = useRef(null);
 
   const greeting = isAuthenticated ? resolveGreetingNames(user, profile, session) : null;
 
@@ -272,8 +271,8 @@ export default function FaceOfSoundHero({
     motionQuery?.addEventListener?.('change', onMotionChange);
     hero.addEventListener('pointermove', handlePointerMove, { passive: true });
     hero.addEventListener('pointerleave', handlePointerLeave, { passive: true });
-    imgDarkRef.current?.addEventListener('load', onImgLoad);
-    imgLightRef.current?.addEventListener('load', onImgLoad);
+    const image = faceRef.current;
+    image?.addEventListener('load', onImgLoad);
 
     syncPlayback();
 
@@ -287,8 +286,7 @@ export default function FaceOfSoundHero({
       motionQuery?.removeEventListener?.('change', onMotionChange);
       hero.removeEventListener('pointermove', handlePointerMove);
       hero.removeEventListener('pointerleave', handlePointerLeave);
-      imgDarkRef.current?.removeEventListener('load', onImgLoad);
-      imgLightRef.current?.removeEventListener('load', onImgLoad);
+      image?.removeEventListener('load', onImgLoad);
     };
   }, [isDark, isAuthenticatedTheme, reducedMotion, backgroundAnimations]);
 
@@ -297,21 +295,22 @@ export default function FaceOfSoundHero({
       {/* Subtle glossy atmospheric sheen masked into hero */}
       <div className="vg-hero-gloss" aria-hidden="true" />
 
-      {/* V3 Override: Dark uses face.png (screen); Light uses graphite.png (multiply). No invert. */}
+      {/* V3 Override: Dark uses the face artwork (screen); Light uses the graphite artwork (multiply). No invert. */}
       <div ref={artRef} className="vg-face-art" aria-hidden="true">
         <img
-          ref={imgDarkRef}
-          src="/images/face.png"
-          alt=""
-          className="vg-art-dark"
+          ref={faceRef}
+          width={1448}
+          height={1086}
+          loading="eager"
+          fetchpriority="high"
           decoding="async"
-        />
-        <img
-          ref={imgLightRef}
-          src="/images/graphite.png"
           alt=""
-          className="vg-art-graphite"
-          decoding="async"
+          src={isDark ? '/assets/face-v1.webp' : '/assets/graphite-v1.webp'}
+          onError={({ currentTarget }) => {
+            if (currentTarget.src.endsWith('.webp')) {
+              currentTarget.src = isDark ? '/images/face.png' : '/images/graphite.png';
+            }
+          }}
         />
       </div>
 

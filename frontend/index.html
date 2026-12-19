@@ -4,6 +4,24 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/icons/vg-mark.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <!-- Request only the initial home theme, before React starts. -->
+    <script>
+      (() => {
+        if (!['/', '/home', '/home/'].includes(location.pathname)) return;
+        let light = false;
+        try {
+          const theme = localStorage.getItem('voiceguard-theme');
+          light = theme === 'light' || (theme !== 'dark' && matchMedia('(prefers-color-scheme: light)').matches);
+        } catch {}
+        const link = document.createElement('link');
+        link.rel = 'preload';
+        link.as = 'image';
+        link.type = 'image/webp';
+        link.fetchPriority = 'high';
+        link.href = light ? '/assets/graphite-v1.webp' : '/assets/face-v1.webp';
+        document.head.appendChild(link);
+      })();
+    </script>
     <meta
       name="description"
       content="VOICEGUARD — Audio deepfake analysis, acoustic signal processing, and speaker verification prototype. Trust every voice. Verify every sound."
