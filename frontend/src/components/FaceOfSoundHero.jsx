@@ -54,6 +54,7 @@ export default function FaceOfSoundHero({
     const shouldAnimate = () =>
       Boolean(
         backgroundAnimations &&
+          !document.documentElement.classList.contains('vg-welcoming') &&
           !reducedMotion &&
           !(motionQuery && motionQuery.matches) &&
           !document.hidden &&
@@ -236,6 +237,7 @@ export default function FaceOfSoundHero({
       attributeFilter: ['class', 'data-theme', 'data-auth-theme'],
     });
 
+    window.addEventListener('vg:intro', syncPlayback);
     document.addEventListener('visibilitychange', onVisibilityChange);
     motionQuery?.addEventListener?.('change', onMotionChange);
     hero.addEventListener('pointermove', handlePointerMove, { passive: true });
@@ -250,6 +252,7 @@ export default function FaceOfSoundHero({
       resizeObserver?.disconnect();
       intersectionObserver?.disconnect();
       mutationObserver?.disconnect();
+      window.removeEventListener('vg:intro', syncPlayback);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       motionQuery?.removeEventListener?.('change', onMotionChange);
       hero.removeEventListener('pointermove', handlePointerMove);

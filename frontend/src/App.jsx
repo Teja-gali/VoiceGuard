@@ -1,3 +1,4 @@
+import WelcomeIntro from './components/WelcomeIntro';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
 import { AuthProvider } from './context/AuthContext';
@@ -47,6 +48,7 @@ export default function App() {
     <AuthProvider>
       <ThemeProvider>
         <ScrollToTop />
+        <WelcomeIntro />
         {!isHeroHome && <AudioWaveBackground />}
         {isStandaloneAuth && <FloatingThemeToggle />}
         <AnimatePresence mode="wait">

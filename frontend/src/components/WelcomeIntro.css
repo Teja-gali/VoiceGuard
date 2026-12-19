@@ -1,0 +1,63 @@
+html.vg-welcoming { overflow: hidden }
+dialog.vg-welcome {
+  --vg-a: #86f6cb;
+  position: fixed; inset: 0; margin: 0; padding: 0; border: none;
+  max-width: none; max-height: none; width: 100%; height: 100%;
+  background: rgba(5,7,8,.81); color: #fbf8f1;
+  overflow: hidden; cursor: pointer; touch-action: manipulation;
+  font-family: Inter, sans-serif;
+}
+dialog.vg-welcome[data-member="true"] { --vg-a: #ffb63e }
+.vg-welcome::backdrop {
+  background: rgba(6,7,8,.34);
+  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+}
+@supports (backdrop-filter: blur(16px)) {
+  dialog.vg-welcome { background: rgba(5,7,8,.51) }
+}
+.vg-welcome-art { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none }
+.vg-welcome-art > svg { position: absolute; width: 100%; height: 50%; top: 25%; stroke: var(--vg-a); fill: none }
+.vg-welcome-art g { transform-origin: center; animation: vg-swell 1.8s ease-in-out infinite alternate }
+.vg-welcome-art g + g { animation-delay: -1.2s; animation-duration: 2.3s }
+.vg-welcome-art path { vector-effect: non-scaling-stroke }
+#vg-welcome-title { position: relative; text-align: center; max-width: 96vw; min-width: 0 }
+.vg-intro-mark {
+  width: clamp(48px, 10vmin, 94px); margin: auto;
+  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--vg-a) 26%, transparent));
+  animation: vg-arrive .5s ease-out both;
+}
+#vg-welcome-title small {
+  display: block; font-size: clamp(11px,1vw,14px); letter-spacing: .36em;
+  margin: 2.5vh 0 6px; text-transform: uppercase;
+}
+#vg-welcome-title strong {
+  display: block; font: 800 min(8vw,14vh,96px)/1.25 Orbitron,sans-serif;
+  letter-spacing: .04em; text-transform: uppercase;
+}
+#vg-welcome-title .vg-intro-name {
+  font: italic 500 min(15vw,18vh,112px)/1.35 Georgia,serif;
+  padding-inline: .12em; color: var(--vg-a); text-transform: none;
+  letter-spacing: -.025em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  max-width: min(85vw, 900px);
+}
+.vg-intro-controls {
+  position: absolute; inset-inline: 4vw; bottom: max(12px,env(safe-area-inset-bottom));
+  display: flex; justify-content: space-between; align-items: center; gap: 6px;
+}
+.vg-intro-controls button {
+  background: transparent; border: none; color: inherit; font-size: clamp(12px,1.2vw,15px);
+  min-height: 44px; padding: 0 6px; cursor: pointer;
+}
+.vg-intro-controls button + button { color: var(--vg-a) }
+.vg-intro-controls button:focus-visible { outline: 2px solid var(--vg-a) }
+@keyframes vg-arrive { from { opacity: 0; transform: scale(.86) } }
+@keyframes vg-swell { from { transform: scaleY(.42) } to { transform: scaleY(1.15) } }
+@keyframes vg-lift { to { transform: translate3d(0,-12vh,0); opacity: 0 } }
+@keyframes vg-reveal { to { opacity: 0 } }
+.vg-welcome[data-leaving="true"] .vg-welcome-art { animation: vg-lift .36s ease-in forwards }
+.vg-welcome[data-leaving="true"], .vg-welcome[data-leaving="true"]::backdrop {
+  animation: vg-reveal .36s ease-in-out forwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .vg-welcome, .vg-welcome::backdrop, .vg-welcome * { animation: none !important }
+}
