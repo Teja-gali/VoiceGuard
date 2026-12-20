@@ -125,6 +125,13 @@ export default function QuickAnalysisPage() {
       : ''
   );
 
+  const playerRef = useRef(null);
+  function seekTarget(seconds) {
+    const media = playerRef.current;
+    if (!media || !Number.isFinite(seconds)) return;
+    media.currentTime = Math.max(0,seconds);
+    setSeekPreviewSec(media.currentTime);
+  }
   const waveCanvasRef = useRef(null);
   const specCanvasRef = useRef(null);
   const abortRef = useRef(null);
@@ -286,7 +293,7 @@ export default function QuickAnalysisPage() {
     ctx.moveTo(cursorPct * w, 0);
     ctx.lineTo(cursorPct * w, h);
     ctx.stroke();
-  }, [targetBuffer, zoomLevel, seekPreviewSec, isAuthenticatedTheme]);
+  }, [targetBuffer, zoomLevel, seekPreviewSec, isAuthenticatedTheme, dspDetailsOpen]);
 
   // Draw interactive 2D STFT spectrogram canvas with 8 kHz reference guide
   useEffect(() => {
@@ -341,7 +348,7 @@ export default function QuickAnalysisPage() {
       ctx.stroke();
       ctx.setLineDash([]);
     }
-  }, [targetSpec, specPalette, isAuthenticatedTheme]);
+  }, [targetSpec, specPalette, isAuthenticatedTheme, dspDetailsOpen]);
 
   const handleSelectTarget = useCallback(
     (file, knownDurationMs = null) => {
@@ -352,6 +359,7 @@ export default function QuickAnalysisPage() {
       }
       cancelInFlight();
       workspace.resetSaveState();
+      setSeekPreviewSec(0);
       setTargetSlot({
         file,
         url: URL.createObjectURL(file),
@@ -1078,6 +1086,8 @@ export default function QuickAnalysisPage() {
               accentClass="bg-brand-500/25 text-brand-300"
               icon={Shield}
               slotState={targetSlot}
+              playerRef={playerRef}
+              onPosition={setSeekPreviewSec}
               onSelectFile={handleSelectTarget}
               onRemove={handleRemoveTarget}
               onDurationResolved={(ms) =>
@@ -1230,7 +1240,7 @@ export default function QuickAnalysisPage() {
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect();
                     const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / Math.max(1, rect.width)));
-                    setSeekPreviewSec(ratio * (targetBuffer.duration / zoomLevel));
+                    seekTarget(ratio * (targetBuffer.duration / zoomLevel));
                   }}
                   className="w-full h-32 rounded-lg cursor-crosshair"
                 />
@@ -1498,7 +1508,7 @@ export default function QuickAnalysisPage() {
               reportSavedNotice={workspace.reportSavedNotice}
               accessToken={accessToken}
               playbackTimeSec={seekPreviewSec}
-              onSeekAudioSec={(sec) => setSeekPreviewSec(sec)}
+              onSeekAudioSec={seekTarget}
               isAuthenticated={isAuthenticated}
               onRequireAuth={() => openGuestAuthModal('pdf')}
               onReset={handleResetAll}

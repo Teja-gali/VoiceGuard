@@ -1,3 +1,4 @@
+import { CountUp } from '../components/DesktopReveal';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
@@ -279,7 +280,7 @@ export default function DashboardPage() {
         ) : stats ? (
           <>
             {/* Horizontal hairline 3-column KPI strip matching dashboard.png */}
-            <section
+            <section data-vg-reveal=""
               aria-label="Workspace totals"
               className="grid grid-cols-1 sm:grid-cols-3 border-b border-[var(--vg-line-soft)] sm:divide-x divide-y sm:divide-y-0 divide-[var(--vg-line-soft)]"
             >
@@ -287,7 +288,7 @@ export default function DashboardPage() {
                 <Activity className="h-7 w-7 flex-shrink-0" style={{ color: accentPrimary }} />
                 <div>
                   <div className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--vg-fg)] leading-none">
-                    {stats.total_analyses}
+                    <CountUp value={stats.total_analyses} />
                   </div>
                   <div className="text-xs sm:text-sm text-[var(--vg-sub)] mt-1">Analyses</div>
                 </div>
@@ -297,7 +298,7 @@ export default function DashboardPage() {
                 <Layers className="h-7 w-7 flex-shrink-0" style={{ color: accentPrimary }} />
                 <div>
                   <div className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--vg-fg)] leading-none">
-                    {stats.audio_comparisons_count}
+                    <CountUp value={stats.audio_comparisons_count} />
                   </div>
                   <div className="text-xs sm:text-sm text-[var(--vg-sub)] mt-1">
                     Comparisons
@@ -312,7 +313,7 @@ export default function DashboardPage() {
                 <FileText className="h-7 w-7 flex-shrink-0" style={{ color: accentPrimary }} />
                 <div>
                   <div className="font-display text-3xl sm:text-4xl font-bold tracking-tight text-[var(--vg-fg)] leading-none">
-                    {stats.total_saved_reports}
+                    <CountUp value={stats.total_saved_reports} />
                   </div>
                   <div className="text-xs sm:text-sm text-[var(--vg-sub)] mt-1">Saved reports</div>
                 </div>
@@ -320,7 +321,7 @@ export default function DashboardPage() {
             </section>
 
             {/* Two-column charts row with vertical hairline divider */}
-            <section className="grid lg:grid-cols-[1.22fr_1fr] border-b border-[var(--vg-line-soft)] lg:divide-x divide-y lg:divide-y-0 divide-[var(--vg-line-soft)]">
+            <section data-vg-reveal="" className="grid lg:grid-cols-[1.22fr_1fr] border-b border-[var(--vg-line-soft)] lg:divide-x divide-y lg:divide-y-0 divide-[var(--vg-line-soft)]">
               <div className="py-6 lg:pr-8 min-w-0">
                 <h2 className="font-display text-lg font-bold text-[var(--vg-fg)] mb-4">
                   Daily analyses
@@ -390,7 +391,7 @@ export default function DashboardPage() {
                       </ResponsiveContainer>
                       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
                         <span className="font-display text-3xl font-bold text-[var(--vg-fg)] leading-none">
-                          {stats.total_analyses}
+                          <CountUp value={stats.total_analyses} />
                         </span>
                         <span className="text-xs text-[var(--vg-sub)] mt-1">Analyses</span>
                       </div>
@@ -417,7 +418,7 @@ export default function DashboardPage() {
             </section>
 
             {/* Recent Activity hairline table matching dashboard.png */}
-            <section className="space-y-2">
+            <section data-vg-reveal="" className="space-y-2">
               <div className="flex items-center justify-between gap-3 pb-2">
                 <h2 className="font-display text-lg font-bold text-[var(--vg-fg)]">Recent activity</h2>
                 <Link
@@ -490,7 +491,7 @@ export default function DashboardPage() {
             </section>
 
             {/* Discreet account metadata + recent reports + expandable audit log */}
-            <section className="pt-4 border-t border-[var(--vg-line-soft)] space-y-5">
+            <section data-vg-reveal="" className="pt-4 border-t border-[var(--vg-line-soft)] space-y-5">
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-[var(--vg-muted)]">
                 <span>Downloads: <strong className="text-[var(--vg-fg)]">{stats.total_downloaded_reports}</strong></span>
                 <span className="inline-flex items-center gap-1">

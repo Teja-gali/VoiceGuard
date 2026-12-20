@@ -281,7 +281,7 @@ export default function HomePage() {
           <div className="grid grid-cols-1 md:grid-cols-2 border-t border-[var(--vg-line)]">
             {features.map((feature, idx) => (
               <div
-                key={feature.title}
+                key={feature.title} data-vg-reveal=""
                 className={`py-8 flex flex-col justify-between gap-6 border-b border-[var(--vg-line)] ${
                   idx % 2 === 0 ? 'md:pr-10 md:border-r md:border-[var(--vg-line)]' : 'md:pl-10'
                 }`}
@@ -324,7 +324,7 @@ export default function HomePage() {
       </section>
 
       {/* How It Works */}
-      <section id="how-it-works" className="py-14 sm:py-20 border-t border-[var(--vg-line)]">
+      <section data-vg-reveal="" id="how-it-works" className="py-14 sm:py-20 border-t border-[var(--vg-line)]">
         <div className="page-shell">
           <div className="max-w-xl mb-10">
             <div className="eyebrow mb-3">Workflow</div>
@@ -350,7 +350,7 @@ export default function HomePage() {
       </section>
 
       {/* Honest Beta Notes & Contact */}
-      <section id="contact" className="py-14 sm:py-20 border-t border-[var(--vg-line)]">
+      <section data-vg-reveal="" id="contact" className="py-14 sm:py-20 border-t border-[var(--vg-line)]">
         <div className="page-shell grid lg:grid-cols-2 gap-12">
           <div className="space-y-4">
             <div className="eyebrow">Transparency</div>

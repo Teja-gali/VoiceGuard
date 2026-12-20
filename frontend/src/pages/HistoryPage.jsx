@@ -737,7 +737,7 @@ export default function HistoryPage() {
 
                         return (
                           <div
-                            key={row.id}
+                            key={row.id} data-vg-reveal=""
                             className={`transition-colors ${
                               isSelected ? 'vg-lr-row-selected my-2 px-3 sm:px-4' : 'px-1 sm:px-2 hover:bg-[var(--vg-subtle-bg)]'
                             }`}

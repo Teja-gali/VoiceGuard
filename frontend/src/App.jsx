@@ -1,3 +1,4 @@
+import DesktopReveal from './components/DesktopReveal';
 import WelcomeIntro from './components/WelcomeIntro';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { useEffect } from 'react';
@@ -50,6 +51,7 @@ export default function App() {
       <GuestTrialProvider>
         <ThemeProvider>
         <ScrollToTop />
+        <DesktopReveal page={location.pathname} />
         <WelcomeIntro />
         {!isHeroHome && <AudioWaveBackground />}
         {isStandaloneAuth && <FloatingThemeToggle />}

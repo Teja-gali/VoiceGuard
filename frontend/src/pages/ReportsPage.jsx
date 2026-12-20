@@ -494,7 +494,7 @@ export default function ReportsPage() {
                     const isActive = selectedReport?.id === rep.id;
                     return (
                       <div
-                        key={rep.id}
+                        key={rep.id} data-vg-reveal=""
                         data-testid={`report-card-${rep.id}`}
                         role="option"
                         aria-selected={isActive}

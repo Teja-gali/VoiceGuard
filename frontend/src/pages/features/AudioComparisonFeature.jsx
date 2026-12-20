@@ -194,6 +194,13 @@ export default function AudioComparisonFeature() {
     }
   };
 
+  const solo = (other) => {
+    other.current?.pause();
+    setIsPlayingSync(false);
+  };
+  const syncFinished = () => {
+    if (audioRefA.current?.paused && audioRefB.current?.paused) setIsPlayingSync(false);
+  };
   const toggleSyncPlay = () => {
     if (!audioRefA.current || !audioRefB.current) return;
     if (isPlayingSync) {
@@ -201,11 +208,12 @@ export default function AudioComparisonFeature() {
       audioRefB.current.pause();
       setIsPlayingSync(false);
     } else {
+      audioRefA.current.playbackRate = audioRefB.current.playbackRate = 1;
       audioRefA.current.currentTime = 0;
       audioRefB.current.currentTime = 0;
       Promise.all([audioRefA.current.play(), audioRefB.current.play()])
         .then(() => setIsPlayingSync(true))
-        .catch(() => {});
+        .catch(() => { stopSyncPlayback(); setErrorMsg("Could not play both clips together."); });
     }
   };
 
@@ -588,6 +596,9 @@ export default function AudioComparisonFeature() {
             accentClass="bg-brand-500/20 text-brand-300"
             icon={AudioLines}
             slotState={trackA}
+            playerRef={audioRefA}
+            onSolo={() => solo(audioRefB)}
+            onFinish={syncFinished}
             onSelectFile={(f, ms) => handleSelectTrack('A', f, ms)}
             onRemove={() => {
               cancelInFlight();
@@ -619,6 +630,9 @@ export default function AudioComparisonFeature() {
             accentClass="bg-amber-500/20 text-amber-300"
             icon={Shield}
             slotState={trackB}
+            playerRef={audioRefB}
+            onSolo={() => solo(audioRefA)}
+            onFinish={syncFinished}
             onSelectFile={(f, ms) => handleSelectTrack('B', f, ms)}
             onRemove={() => {
               cancelInFlight();
@@ -696,20 +710,7 @@ export default function AudioComparisonFeature() {
 
         {trackA && trackB && (
           <div className="glass-card p-5 mb-6 space-y-4">
-            <audio
-              ref={audioRefA}
-              src={trackA.url}
-              preload="auto"
-              onEnded={() => setIsPlayingSync(false)}
-              className="hidden"
-            />
-            <audio
-              ref={audioRefB}
-              src={trackB.url}
-              preload="auto"
-              onEnded={() => setIsPlayingSync(false)}
-              className="hidden"
-            />
+
 
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">

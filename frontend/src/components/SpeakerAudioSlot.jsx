@@ -1,26 +1,23 @@
-import { useEffect, useState, useCallback } from 'react';
+import { useRef, useEffect, useState, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity,
   AlertTriangle,
   CheckCircle2,
   Mic,
-  Pause,
-  Play,
   RefreshCw,
   Shield,
   Trash2,
   Upload,
 } from 'lucide-react';
-import { WaveformVisualizer } from './AudioVisualizer';
+import ClipPlayer, { makePreview } from './ClipPlayer';
 import GoldenMicStage from './GoldenMicStage';
 import MicrophoneRecorderModal from './MicrophoneRecorderModal';
-import { useAudio, useAudioAnalyzer } from '../hooks/useAudio';
 import { SUPPORTED_AUDIO_ACCEPT, getUploadLimitInfo } from '../services/detectionApi';
-import { formatDuration, formatFileSize } from '../utils';
+import { formatFileSize } from '../utils';
 
 /**
- * Decode an audio File once to compute both a 64-bin waveform envelope and
+ * Decode an audio File once to compute both a 128-bin waveform envelope and
  * client-side recording quality metrics (RMS, peak clipping, active speech, sample rate).
  */
 async function inspectClientAudioPreview(file) {
@@ -33,14 +30,14 @@ async function inspectClientAudioPreview(file) {
     const audioBuffer = await ctx.decodeAudioData(arrayBuffer);
     const channel = audioBuffer.getChannelData(0);
     const len = channel.length;
-    const bins = 64;
+    const bins = 128;
     const step = Math.max(1, Math.floor(len / bins));
     const preview = new Uint8Array(bins);
 
     for (let i = 0; i < bins; i++) {
       let peak = 0;
       const start = i * step;
-      const end = Math.min(len, start + step);
+      const end = i === bins - 1 ? len : Math.min(len, start + step);
       for (let j = start; j < end; j++) {
         const abs = Math.abs(channel[j]);
         if (abs > peak) peak = abs;
@@ -89,7 +86,12 @@ async function inspectClientAudioPreview(file) {
     }
 
     return {
-      preview,
+      file,
+      path: Array.from(preview, (p,i) => {
+        const a = Math.max(0.5, Math.abs(p-128)*0.3);
+        return 'M'+(4*i+2)+' '+(40-a)+'v'+(2*a);
+      }).join(''),
+      pcm: /webm/i.test(file.type+' '+file.name) && durationSec <= 121 ? makePreview(audioBuffer) : null,
       durationMs: durationSec * 1000,
       sampleRate: audioBuffer.sampleRate,
       quality: { level, label, hint, rms, absPeak, durationSec },
@@ -124,6 +126,10 @@ export default function SpeakerAudioSlot({
   onSelectFile,
   onRemove,
   onDurationResolved,
+  playerRef,
+  onPosition,
+  onSolo,
+  onFinish,
   onRecordingStarted,
   onError,
   uploadPrompt,
@@ -133,10 +139,12 @@ export default function SpeakerAudioSlot({
   analyzing = false,
   recordButtonLabel = null,
 }) {
-  const audio = useAudio(null);
-  const analyzer = useAudioAnalyzer(audio);
-  const [staticWaveform, setStaticWaveform] = useState(() => new Uint8Array(64).fill(128));
-  const [previewMeta, setPreviewMeta] = useState(null);
+  const ownRef = useRef(null);
+  const mediaRef = playerRef || ownRef;
+  const reportDuration = useRef(onDurationResolved);
+  reportDuration.current = onDurationResolved;
+  const [info, setPreviewMeta] = useState(null);
+  const previewMeta = info?.file === slotState?.file ? info : null;
   const [dragActive, setDragActive] = useState(false);
   const [recorderOpen, setRecorderOpen] = useState(false);
   const [maxDurationNotice, setMaxDurationNotice] = useState(false);
@@ -144,30 +152,29 @@ export default function SpeakerAudioSlot({
   useEffect(() => {
     let cancelled = false;
     if (!slotState?.file) {
-      setStaticWaveform(new Uint8Array(64).fill(128));
       setPreviewMeta(null);
       setMaxDurationNotice(false);
       return undefined;
     }
     inspectClientAudioPreview(slotState.file).then((res) => {
       if (cancelled || !res) return;
-      setStaticWaveform(res.preview);
       setPreviewMeta(res);
       if (Number.isFinite(res.durationMs) && res.durationMs > 0) {
-        onDurationResolved?.(res.durationMs);
+        reportDuration.current?.(res.durationMs);
       }
     });
     return () => {
       cancelled = true;
     };
-  }, [slotState?.file, onDurationResolved]);
+  }, [slotState?.file]);
 
   const handleOpenRecorder = useCallback(() => {
-    if (audio.isPlaying) audio.pause();
+    mediaRef.current?.pause();
+    onSolo?.();
     setMaxDurationNotice(false);
     onRecordingStarted?.();
     setRecorderOpen(true);
-  }, [audio, onRecordingStarted]);
+  }, [mediaRef, onSolo, onRecordingStarted]);
 
   const handleModalRecorded = useCallback(
     (recordedFile, elapsedMs, meta = {}) => {
@@ -178,19 +185,12 @@ export default function SpeakerAudioSlot({
   );
 
   const handleRemove = useCallback(() => {
-    if (audio.isPlaying) audio.pause();
+    mediaRef.current?.pause();
+    onSolo?.();
     setMaxDurationNotice(false);
     onRemove?.();
-  }, [audio, onRemove]);
+  }, [mediaRef, onSolo, onRemove]);
 
-  const activeWaveform = audio.isPlaying ? analyzer.waveform : staticWaveform;
-  const totalSec =
-    audio.duration > 0
-      ? audio.duration
-      : slotState?.durationMs
-      ? slotState.durationMs / 1000
-      : 0;
-  const currentSec = Math.min(totalSec || 0, Math.max(0, audio.currentTime || 0));
   const formatBadge = slotState?.file ? resolveFileFormat(slotState.file) : null;
   const uploadLimit = getUploadLimitInfo();
 
@@ -248,6 +248,7 @@ export default function SpeakerAudioSlot({
             </div>
           )}
 
+          {!slotState?.url && <>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <button
               type="button"
@@ -275,6 +276,7 @@ export default function SpeakerAudioSlot({
             {uploadPrompt || 'or drop an audio file here'} &middot; WAV, WebM, MP3, OGG, M4A, FLAC &middot; Max {uploadLimit.limitLabel} (0.5s&ndash;120s)
           </p>
 
+          </>}
           <input
             id={inputId}
             type="file"
@@ -293,19 +295,10 @@ export default function SpeakerAudioSlot({
 
         {/* Completed Audio / Recording Preview, Seek Bar, Quality & Re-record */}
         {slotState?.url && (
-          <div className="mt-4 p-4 rounded-xl bg-white/[0.04] border border-white/10 space-y-3">
-            <audio
-              src={slotState.url}
-              preload="auto"
-              ref={audio.setAudioElement}
-              className="hidden"
-              onLoadedMetadata={(e) => {
-                const dur = e.currentTarget.duration;
-                if (Number.isFinite(dur) && dur > 0) {
-                  onDurationResolved?.(dur * 1000);
-                }
-              }}
-            />
+          <div className="mt-4 p-3 sm:p-4 rounded-xl bg-white/[0.04] border border-white/10 space-y-3">
+            <ClipPlayer key={slotState.url} slot={slotState} meta={previewMeta}
+              mediaRef={mediaRef} label={roleLabel} id={inputId} onPosition={onPosition}
+              onSolo={onSolo} onFinish={onFinish} reportDuration={reportDuration} />
 
             {maxDurationNotice && (
               <div className="p-2.5 rounded-lg bg-amber-500/15 border border-amber-400/35 text-xs text-amber-200 flex items-center gap-2">
@@ -315,27 +308,11 @@ export default function SpeakerAudioSlot({
             )}
 
             <div className="flex flex-wrap items-center gap-3">
-              <motion.button
-                type="button"
-                whileTap={{ scale: 0.92 }}
-                onClick={() => (audio.isPlaying ? audio.pause() : audio.play())}
-                aria-label={audio.isPlaying ? `Pause ${roleLabel}` : `Play ${roleLabel}`}
-                data-testid={`${inputId}-play-btn`}
-                style={{ backgroundColor: 'var(--vg-a)', color: '#111111' }}
-                className="h-11 w-11 rounded-full hover:brightness-95 flex items-center justify-center transition flex-shrink-0"
-              >
-                {audio.isPlaying ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4" />}
-              </motion.button>
-
-              <div className="flex-1 min-w-[140px]">
+              <div className="flex-1 min-w-0 basis-40">
                 <div className="text-sm text-white font-medium truncate">{slotState.name}</div>
                 <div className="text-xs text-white/65 flex flex-wrap gap-x-2">
                   <span>{formatBadge}</span>
-                  <span>&middot;</span>
-                  <span>
-                    {formatDuration(currentSec * 1000)} /{' '}
-                    {slotState.durationMs ? formatDuration(slotState.durationMs) : formatDuration(totalSec * 1000)}
-                  </span>
+
                   {slotState.size ? (
                     <>
                       <span>&middot;</span>
@@ -351,7 +328,7 @@ export default function SpeakerAudioSlot({
                 </div>
               </div>
 
-              <div className="flex flex-wrap items-center gap-2 flex-shrink-0 ml-auto">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
                 <button
                   type="button"
                   onClick={handleOpenRecorder}
@@ -381,31 +358,6 @@ export default function SpeakerAudioSlot({
                   <Trash2 className="h-3.5 w-3.5" /> Remove
                 </button>
               </div>
-            </div>
-
-            {/* Interactive Seek Bar */}
-            <div className="flex items-center gap-3 px-1">
-              <span className="text-[11px] font-mono text-white/65 tabular-nums w-10">
-                {formatDuration(currentSec * 1000)}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={Math.max(0.1, totalSec || 0.1)}
-                step={0.05}
-                value={currentSec}
-                onChange={(e) => audio.seek(parseFloat(e.target.value) || 0)}
-                aria-label={`Seek ${roleLabel}`}
-                className="flex-1 h-1.5 rounded-lg accent-brand-500 cursor-pointer bg-white/15"
-              />
-              <span className="text-[11px] font-mono text-white/65 tabular-nums w-10 text-right">
-                {formatDuration(totalSec * 1000)}
-              </span>
-            </div>
-
-            {/* Waveform Preview */}
-            <div className="h-16 rounded-lg bg-black/40 border border-white/5 px-2 py-1 overflow-hidden">
-              <WaveformVisualizer waveform={activeWaveform} className="h-full" />
             </div>
 
             {/* Client-Side Audio Quality Indicator */}

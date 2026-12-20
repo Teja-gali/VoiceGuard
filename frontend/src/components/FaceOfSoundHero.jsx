@@ -224,6 +224,20 @@ export default function FaceOfSoundHero({
       }
     };
 
+    const desktopMotion = window.matchMedia('(min-width: 960px) and (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)');
+    const parallax = () => {
+      art.style.translate = desktopMotion.matches && shouldAnimate()
+        ? '0 ' + Math.min(20, Math.max(0, window.scrollY * 0.035)) + 'px' : '';
+    };
+    const bindMotion = () => {
+      window.removeEventListener('scroll', parallax);
+      if (desktopMotion.matches && !reducedMotion && backgroundAnimations)
+        window.addEventListener('scroll', parallax, {passive:true});
+      parallax();
+    };
+    desktopMotion.addEventListener?.('change',bindMotion);
+    bindMotion();
+
     const handlePointerMove = (e) => {
       if (e.pointerType !== 'mouse' || window.innerWidth <= 850) return;
       if (!shouldAnimate()) {
@@ -286,12 +300,15 @@ export default function FaceOfSoundHero({
       motionQuery?.removeEventListener?.('change', onMotionChange);
       hero.removeEventListener('pointermove', handlePointerMove);
       hero.removeEventListener('pointerleave', handlePointerLeave);
+      desktopMotion.removeEventListener?.('change',bindMotion);
+      window.removeEventListener('scroll',parallax);
+      art.style.translate = '';
       image?.removeEventListener('load', onImgLoad);
     };
   }, [isDark, isAuthenticatedTheme, reducedMotion, backgroundAnimations]);
 
   return (
-    <section ref={heroRef} className="vg-hero border-b border-[var(--vg-line)]" data-testid="face-of-sound-hero">
+    <section data-vg-reveal="" ref={heroRef} className="vg-hero border-b border-[var(--vg-line)]" data-testid="face-of-sound-hero">
       {/* Subtle glossy atmospheric sheen masked into hero */}
       <div className="vg-hero-gloss" aria-hidden="true" />
 
