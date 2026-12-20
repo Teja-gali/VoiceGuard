@@ -21,6 +21,7 @@ from app.utils.audio import (
     preprocess_uploaded_audio,
     segment_aasist_windows,
 )
+from app.utils.window_evidence import support_weights
 from app.utils.audio_quality import AudioQualityReport, assess_audio_quality
 
 SCORE_INTERPRETATION = (
@@ -97,8 +98,8 @@ def _build_detection_why_bullets(
 
     if is_inconclusive:
         bullets.append(
-            f"Prediction reliability is flagged borderline/inconclusive (|logit_margin|={abs(logit_margin):.4f} "
-            f"or audio quality='{quality.overall_quality}'). Treat with extra caution."
+            f"Inconclusive. Review the evidence (|logit_margin|={abs(logit_margin):.4f}, "
+            f"audio quality='{quality.overall_quality}'). Treat with extra caution."
         )
 
     active_pct = quality.speech_activity_ratio * 100.0
@@ -201,6 +202,7 @@ class DeepfakeService:
         filename: str | None = None,
         analysis_mode: Literal["first_window", "full_recording"] = settings.AASIST_DEFAULT_MODE,
         quality_report: AudioQualityReport | None = None,
+        evaluate_candidate: bool = False,
     ) -> dict[str, Any]:
         """Run deterministic AASIST CPU inference on already-preprocessed 16 kHz mono audio."""
         if self._model is None:
@@ -221,6 +223,8 @@ class DeepfakeService:
                 f"Audio contains silence or no measurable speech energy (RMS={quality.rms_energy:.6f})."
             )
 
+        evidence_warning = ""
+        excluded = 0
         window_scores: list[dict[str, Any]] = []
         if analysis_mode == "full_recording" and preprocessed.original_samples > AASIST_TARGET_SAMPLES:
             windows = segment_aasist_windows(
@@ -252,6 +256,29 @@ class DeepfakeService:
                         "result": "genuine" if m_val >= 0.0 else "spoof",
                     }
                 )
+            # Offline evaluation only. HTTP callers keep the original policy.
+            if evaluate_candidate:
+                usable = []
+                for i, win in enumerate(windows):
+                    q = assess_audio_quality(win.waveform, sample_rate=preprocessed.sample_rate)
+                    if not (q.is_silent or q.has_insufficient_speech or q.overall_quality == "poor"):
+                        usable.append(i)
+                excluded = len(windows) - len(usable)
+                if not usable:
+                    # Keep raw scores for diagnostics only.
+                    evidence_warning = "No window has enough usable speech."
+                else:
+                    support = support_weights([(windows[i].start_sample, windows[i].end_sample)
+                                               for i in usable])
+                    weights = [0.0] * len(windows)
+                    for i, weight in zip(usable, support):
+                        weights[i] = weight
+                    margins = [bonafides[i] - spoofs[i] for i in usable]
+                    band = settings.AASIST_MARGIN_INCONCLUSIVE_BAND
+                    if min(margins) < -band and max(margins) > band:
+                        evidence_warning = "Different windows support opposing predictions."
+                    elif sum(support) < preprocessed.original_samples / 2:
+                        evidence_warning = "Less than half of the recording has usable windows."
             w_arr = np.asarray(weights, dtype=np.float64)
             bonafide_logit = float(np.average(np.asarray(bonafides, dtype=np.float64), weights=w_arr))
             spoof_logit = float(np.average(np.asarray(spoofs, dtype=np.float64), weights=w_arr))
@@ -260,7 +287,8 @@ class DeepfakeService:
                 windows, preprocessed.original_samples
             )
             window_count = len(windows)
-            aggregation_method = "weighted_mean_logits_nonoverlap_end_aligned"
+            aggregation_method = ("sample_support_quality_v1" if evaluate_candidate
+                                  else "weighted_mean_logits_nonoverlap_end_aligned")
             effective_was_trimmed = analyzed_samples < preprocessed.original_samples
             effective_was_padded = preprocessed.was_padded
         else:
@@ -302,37 +330,22 @@ class DeepfakeService:
 
         poor_quality = quality.overall_quality == "poor" or quality.has_insufficient_speech
         low_margin = abs(logit_margin) < settings.AASIST_MARGIN_INCONCLUSIVE_BAND
-        is_inconclusive = bool(poor_quality or low_margin)
+        is_inconclusive = bool(poor_quality or low_margin or evidence_warning)
 
-        if classification == "spoof":
-            rule_risk = {
-                "level": "high",
-                "label": (
-                    "High Risk — Rule-Based Flag (With Quality Caveat)"
-                    if poor_quality
-                    else "High Risk — Rule-Based Flag"
-                ),
-                "basis": (
-                    "Rule-based label mapped from AASIST raw spoof prediction. "
-                    + (
-                        "Note: poor recording quality or insufficient speech may inflate false positives."
-                        if poor_quality
-                        else "Not a calibrated probability of fraud."
-                    )
-                ),
-            }
-        elif is_inconclusive:
+        if is_inconclusive:
             rule_risk = {
                 "level": "inconclusive",
-                "label": "Inconclusive — Low Margin or Audio Quality Warning",
-                "basis": (
-                    "AASIST predicted 'genuine', but reliability is reduced by "
-                    + (
-                        "poor signal quality / insufficient speech."
-                        if poor_quality
-                        else f"a small logit margin (|{logit_margin:.4f}| < {settings.AASIST_MARGIN_INCONCLUSIVE_BAND})."
-                    )
+                "label": "Inconclusive — Review recording",
+                "basis": evidence_warning or (
+                    "Poor signal quality or insufficient speech."
+                    if poor_quality else "The model scores are too close to distinguish reliably."
                 ),
+            }
+        elif classification == "spoof":
+            rule_risk = {
+                "level": "high",
+                "label": "High Risk — Rule-Based Flag",
+                "basis": "AASIST raw spoof prediction. Not a calibrated probability of fraud.",
             }
         else:
             rule_risk = {
@@ -360,6 +373,11 @@ class DeepfakeService:
             quality=quality,
             is_inconclusive=is_inconclusive,
         )
+
+        if excluded:
+            why_bullets.append(f"{excluded} windows failed signal quality checks.")
+        if evidence_warning:
+            why_bullets.insert(0, evidence_warning)
 
         return {
             "result": classification,
