@@ -35,9 +35,9 @@ dialog.vg-welcome[data-member="true"] { --vg-a: #ffb63e }
   letter-spacing: .04em; text-transform: uppercase;
 }
 #vg-welcome-title .vg-intro-name {
-  font: italic 500 min(15vw,18vh,112px)/1.35 Georgia,serif;
+  font: italic 500 min(9vw,11vh,80px)/1.22 Georgia,serif;
   padding-inline: .12em; color: var(--vg-a); text-transform: none;
-  letter-spacing: -.025em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  letter-spacing: -.025em; white-space: normal; overflow-wrap: anywhere; text-wrap: balance;
   max-width: min(85vw, 900px);
 }
 .vg-intro-controls {

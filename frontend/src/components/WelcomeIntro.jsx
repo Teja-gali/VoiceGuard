@@ -1,13 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { resolveGreetingNames } from '../utils/displayName';
+import { resolveGreetingNames, sanitizeDisplayName } from '../utils/displayName';
 import BrandMark from './BrandMark';
 import './WelcomeIntro.css';
 
 export function introName(name) {
-  const words = name.trim().split(/\s+/);
-  return words[1] || words[0] || '';
+  return sanitizeDisplayName(name);
 }
 
 export function introDuration({ replay, login, home, reload, seen, last, now }) {

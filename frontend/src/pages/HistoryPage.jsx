@@ -6,6 +6,7 @@ import {
   ChevronDown,
   Clock,
   Download,
+  Share2,
   Edit2,
   Eye,
   FileSpreadsheet,
@@ -409,14 +410,15 @@ export default function HistoryPage() {
     }
   };
 
-  const handleDownloadPdf = async (row) => {
+  const handleDownloadPdf = async (row, mode = 'download') => {
     setMenuOpenId(null);
     const input = buildHistoryPdfReportInput(row, { isAuthenticated: true });
-    const { reportId } = await downloadVoiceGuardPdf(input, {
+    const { reportId, action } = await downloadVoiceGuardPdf(input, {
       isAuthenticated: true,
       userName: displayUsername,
-      shareOnMobile: true,
+      mode: mode === 'share' ? 'share' : 'download',
     });
+    if (action !== 'download') return;
     if (autoSaveReports && accessToken) {
       const cat =
         row.analysis_category ||
@@ -867,6 +869,14 @@ export default function HistoryPage() {
                                       className="w-full px-3.5 py-2 text-left text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] flex items-center gap-2.5"
                                     >
                                       <Download className="h-3.5 w-3.5" /> Download PDF
+                                    </button>
+                                    <button
+                                      type="button"
+                                      role="menuitem"
+                                      onClick={() => handleDownloadPdf(row, 'share')}
+                                      className="w-full px-3.5 py-2 text-left text-[var(--vg-fg)] hover:bg-[var(--vg-subtle-bg)] flex items-center gap-2.5"
+                                    >
+                                      <Share2 className="h-3.5 w-3.5" /> Share PDF
                                     </button>
                                     <div className="my-1 border-t border-[var(--vg-line-soft)]" />
                                     {pendingDeleteId === row.id ? (

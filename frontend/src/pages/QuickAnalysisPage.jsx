@@ -1,7 +1,8 @@
+import { stageClip } from '../utils/clipTransfer';
 import { clock as playbackClock } from '../components/ClipPlayer';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { useLocation, Link } from 'react-router-dom';
+import { useLocation, useNavigate, Link } from 'react-router-dom';
 import {
   Activity,
   AlertTriangle,
@@ -75,6 +76,7 @@ function extractFormatFromFile(file) {
 
 export default function QuickAnalysisPage() {
   const location = useLocation();
+  const navigate = useNavigate();
   const { user, profile, session, accessToken, isAuthenticated } = useAuth();
   const {
     quota: guestQuota,
@@ -795,7 +797,7 @@ export default function QuickAnalysisPage() {
     };
   };
 
-  const handleDownloadPdf = async () => {
+  const handleDownloadPdf = async (mode = 'download') => {
     if (!isAuthenticated) {
       openGuestAuthModal('pdf');
       return;
@@ -805,11 +807,12 @@ export default function QuickAnalysisPage() {
       ? resolveDisplayUsername(user, profile, session)
       : 'Guest';
     const reportConfig = buildReportConfig();
-    const { reportId } = await downloadVoiceGuardPdf(reportConfig, {
+    const { reportId, action } = await downloadVoiceGuardPdf(reportConfig, {
       isAuthenticated,
       userName: userDisplayName,
-      shareOnMobile: true,
+      mode: mode === 'share' ? 'share' : 'download',
     });
+    if (action !== 'download') return;
 
     const cat =
       activeMode === 'detection'
@@ -1077,7 +1080,7 @@ export default function QuickAnalysisPage() {
         )}
 
         {/* Audio Inputs Grid */}
-        <div className="grid lg:grid-cols-2 gap-6 items-start">
+        <div data-vg-reveal="" className="grid lg:grid-cols-2 gap-6 items-start">
           {/* Primary Target Voice */}
           <div className="space-y-3">
             <SpeakerAudioSlot
@@ -1103,6 +1106,14 @@ export default function QuickAnalysisPage() {
               roleLabel="Voice Sample"
               recordButtonLabel="Record Audio"
             />
+            {targetSlot?.file && (
+              <button type="button" disabled={analyzing} className="btn-secondary w-full py-3 gap-2"
+                onClick={() => navigate('/audio-comparison', {
+                  state: { clipKey: stageClip(targetSlot.file, user?.id) }
+                })}>
+                Compare this voice to another <ArrowRight className="h-4 w-4" />
+              </button>
+            )}
             {targetSlot && (
               <div className="glass-card px-4 py-3 text-xs text-white/85 flex flex-wrap gap-4 justify-between">
                 <span>

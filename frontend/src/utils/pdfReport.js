@@ -667,67 +667,27 @@ export async function exportSavedReportPdf(
     return { filename, reportId };
   }
 
-  if (
-    mode === 'share' &&
-    typeof navigator !== 'undefined' &&
-    typeof File !== 'undefined' &&
-    typeof navigator.canShare === 'function'
-  ) {
-    try {
-      const pdfFile = new File([blob], filename, { type: 'application/pdf' });
-      if (navigator.canShare({ files: [pdfFile] })) {
-        await navigator.share({
-          files: [pdfFile],
-          title: reportRow.title || 'VoiceGuard Report',
-        });
-        return { filename, reportId };
-      }
-    } catch (err) {
-      if (err?.name === 'AbortError') return { filename, reportId };
-    }
-  }
-
-  const url = URL.createObjectURL(blob);
-  const link = document.createElement('a');
-  link.href = url;
-  link.download = filename;
-  link.rel = 'noopener';
-  document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-  return { filename, reportId };
+  return deliverPdf({ filename, blob, reportId }, mode, reportRow.title);
 }
 
-/**
- * Cross-platform PDF download supporting Windows, Android, and iPhone Safari.
- */
 export async function downloadVoiceGuardPdf(
   reportInput,
-  { isAuthenticated = false, userName = 'Guest', shareOnMobile = false } = {}
+  { isAuthenticated = false, userName = 'Guest', mode = 'download' } = {}
 ) {
-  const { filename, blob, reportId } = buildVoiceGuardPdfDocument(reportInput, {
-    isAuthenticated,
-    userName,
-  });
+  return deliverPdf(buildVoiceGuardPdfDocument(reportInput, { isAuthenticated, userName }), mode);
+}
 
-  if (
-    shareOnMobile &&
-    typeof navigator !== 'undefined' &&
-    typeof File !== 'undefined' &&
-    typeof navigator.canShare === 'function'
-  ) {
+async function deliverPdf(pdf, mode, title) {
+  const { filename, blob } = pdf;
+  if (mode === 'share' && typeof navigator.share === 'function' && typeof File !== 'undefined') {
     try {
-      const pdfFile = new File([blob], filename, { type: 'application/pdf' });
-      if (navigator.canShare({ files: [pdfFile] })) {
-        await navigator.share({
-          files: [pdfFile],
-          title: 'VoiceGuard Audio Analysis Report',
-        });
-        return { filename, reportId, blob };
+      const files = [new File([blob], filename, { type: 'application/pdf' })];
+      if (!navigator.canShare || navigator.canShare({ files })) {
+        await navigator.share({ files, title: title || 'VoiceGuard Audio Analysis Report' });
+        return { ...pdf, action: 'shared' };
       }
     } catch (err) {
-      if (err?.name === 'AbortError') return { filename, reportId, blob };
+      if (err?.name === 'AbortError') return { ...pdf, action: 'cancelled' };
     }
   }
 
@@ -735,13 +695,24 @@ export async function downloadVoiceGuardPdf(
   const link = document.createElement('a');
   link.href = url;
   link.download = filename;
-  link.rel = 'noopener';
   document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
-
-  window.setTimeout(() => URL.revokeObjectURL(url), 4000);
-  return { filename, reportId, blob };
+  try {
+    link.click();
+  } finally {
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 60000);
+  }
+  if (mode === 'share') {
+    document.getElementById('vg-share-notice')?.remove();
+    const notice = document.createElement('div');
+    notice.id = 'vg-share-notice';
+    notice.setAttribute('role', 'status');
+    notice.style.cssText = 'position:fixed;bottom:2rem;left:50%;transform:translateX(-50%);width:min(90vw,420px);background:#212121;color:white;padding:1rem;border-radius:12px;z-index:99999';
+    notice.textContent = 'Direct PDF sharing is unavailable. Open the downloaded PDF to share it from your device.';
+    document.body.appendChild(notice);
+    window.setTimeout(() => notice.remove(), 6500);
+  }
+  return { ...pdf, action: 'download' };
 }
 
 export function buildAudioQualityPdfRows(quality, roleLabel = '') {

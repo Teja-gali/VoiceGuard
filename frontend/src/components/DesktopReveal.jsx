@@ -52,16 +52,16 @@ export default function DesktopReveal({ page }) {
       for (const entry of entries) {
         if (!entry.isIntersecting) continue;
         const el = entry.target;
-        observer.unobserve(el);
+        if (el.matches(':focus-within') || el.getAnimations().some(a => animations.has(a))) continue;
         const wave = el.matches('.vg-peaks');
         const animation = el.animate(wave
           ? [{clipPath:'inset(0 100% 0 0)'},{clipPath:'inset(0)'}]
-          : [{opacity:0.15, translate:'0 14px'},{opacity:1, translate:'0 0'}],
-          {duration:450, delay:Math.min(order++,3)*45, fill:'backwards', easing:'cubic-bezier(.2,.7,.2,1)'});
+          : [{opacity:0, translate:'0 48px', scale:'.96'},{opacity:1, translate:'0 0', scale:'1'}],
+          {duration:740, delay:Math.min(order++,3)*90, fill:'backwards', easing:'cubic-bezier(.2,.7,.2,1)'});
         animations.add(animation);
         animation.onfinish = () => animations.delete(animation);
       }
-    });
+    }, {rootMargin:'0px 0px -72px 0px'});
     const watch = el => {
       if (observed.has(el)) return;
       observed.add(el);
@@ -74,7 +74,18 @@ export default function DesktopReveal({ page }) {
     };
     scan(document.body);
     const added = new MutationObserver(records => {
-      for (const record of records) record.addedNodes.forEach(scan);
+      const forget = el => {
+        observer.unobserve(el);
+        observed.delete(el);
+      };
+      for (const record of records) {
+        record.removedNodes.forEach(node => {
+          if (node.nodeType !== 1 || node.isConnected) return;
+          if (observed.has(node)) forget(node);
+          node.querySelectorAll(selector).forEach(forget);
+        });
+        record.addedNodes.forEach(scan);
+      }
     });
     added.observe(document.body,{childList:true,subtree:true});
     return () => {

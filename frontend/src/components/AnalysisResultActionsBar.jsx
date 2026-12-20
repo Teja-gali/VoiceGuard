@@ -4,6 +4,7 @@ import {
   BookmarkCheck,
   Check,
   Download,
+  Share2,
   Edit2,
   Loader2,
   Lock,
@@ -201,7 +202,7 @@ export default function AnalysisResultActionsBar({
               data-testid="download-report-btn"
               className="flex-1 btn-primary py-3"
             >
-              <Download className="h-4 w-4" /> Download Report
+              <Download className="h-4 w-4" /> Download PDF
             </button>
           ) : (
             <button
@@ -213,6 +214,12 @@ export default function AnalysisResultActionsBar({
               <Lock className="h-4 w-4" /> Sign in to download PDF
             </button>
           )
+        )}
+        {isAuthenticated && onDownloadReport && (
+          <button type="button" className="flex-1 btn-secondary py-3"
+            onClick={() => onDownloadReport('share')}>
+            <Share2 className="h-4 w-4" /> Share PDF
+          </button>
         )}
         {onReanalyze && (
           <button

@@ -1,3 +1,4 @@
+import { takeClip } from '../../utils/clipTransfer';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Link, useLocation } from 'react-router-dom';
@@ -11,6 +12,7 @@ import {
   Fingerprint,
   Shield,
   Download,
+  Share2,
   AlertTriangle,
   Waves,
   Info,
@@ -137,6 +139,13 @@ export default function AudioComparisonFeature() {
     };
   }, [trackB?.url]);
 
+  const selection = useRef({ A: 0, B: 0 });
+  const transferred = useRef(null);
+  useEffect(() => () => {
+    selection.current.A++;
+    selection.current.B++;
+  }, []);
+
   const handleSelectTrack = async (slot, file, durationMs = null) => {
     const err = validateAudioFile(file, durationMs, { minDurationSec: 0.1 });
     if (err) {
@@ -151,6 +160,7 @@ export default function AudioComparisonFeature() {
     setNeuralMode(null);
     setAnalyzedAt(null);
 
+    const version = ++selection.current[slot];
     let buffer = null;
     let wave = null;
     let spec = null;
@@ -164,6 +174,7 @@ export default function AudioComparisonFeature() {
       buffer = null;
     }
 
+    if (version !== selection.current[slot]) return;
     const nextSlot = {
       file,
       url: URL.createObjectURL(file),
@@ -178,21 +189,40 @@ export default function AudioComparisonFeature() {
     };
 
     if (slot === 'A') {
+      if (transferred.current !== file) transferred.current = null;
       setTrackA(nextSlot);
       setWaveA(wave);
       setSpecA(spec);
       setAcousticsA(ac);
-      if (buffer && trackB?.buffer) setComparison(compareAudioTracks(buffer, trackB.buffer));
-      else setComparison(null);
+
     } else {
       setTrackB(nextSlot);
       setWaveB(wave);
       setSpecB(spec);
       setAcousticsB(ac);
-      if (trackA?.buffer && buffer) setComparison(compareAudioTracks(trackA.buffer, buffer));
-      else setComparison(null);
+
     }
   };
+
+  useEffect(() => {
+    setComparison(trackA?.buffer && trackB?.buffer
+      ? compareAudioTracks(trackA.buffer, trackB.buffer) : null);
+  }, [trackA?.buffer, trackB?.buffer]);
+
+  const clipKey = location.state?.clipKey;
+  useEffect(() => {
+    // Defer consumption until React finishes its StrictMode effect replay.
+    let active = true;
+    if (clipKey) queueMicrotask(() => {
+      if (!active) return;
+      const file = takeClip(clipKey, user?.id);
+      if (file) {
+        transferred.current = file;
+        void handleSelectTrack('A', file);
+      }
+    });
+    return () => { active = false; };
+  }, [clipKey, user?.id]);
 
   const solo = (other) => {
     other.current?.pause();
@@ -467,17 +497,18 @@ export default function AudioComparisonFeature() {
     };
   };
 
-  const handleDownloadComparisonPdf = async () => {
+  const handleDownloadComparisonPdf = async (mode = 'download') => {
     if (!isAuthenticated) {
       openGuestAuthModal('pdf');
       return;
     }
     const config = buildComparisonReportConfig();
-    const { reportId } = await downloadVoiceGuardPdf(config, {
+    const { reportId, action } = await downloadVoiceGuardPdf(config, {
       isAuthenticated,
       userName: isAuthenticated ? resolveDisplayUsername(user, profile, session) : 'Guest',
-      shareOnMobile: true,
+      mode: mode === 'share' ? 'share' : 'download',
     });
+    if (action !== 'download') return;
 
     if (isAuthenticated && neuralResult) {
       await workspace.autoSavePdfReport({
@@ -503,8 +534,8 @@ export default function AudioComparisonFeature() {
     cancelInFlight();
     stopSyncPlayback();
     workspace.resetSaveState();
-    setTrackA(null);
-    setTrackB(null);
+    selection.current.A++; transferred.current = null; setTrackA(null);
+    selection.current.B++; setTrackB(null);
     setWaveA(null);
     setWaveB(null);
     setSpecA(null);
@@ -588,7 +619,12 @@ export default function AudioComparisonFeature() {
           </div>
         )}
 
-        <div className="grid lg:grid-cols-2 gap-6 mb-6">
+        {trackA && trackA.file === transferred.current && !trackB && (
+          <p role="status" className="mb-4 text-sm text-[var(--vg-fg)]">
+            Your clip is in Audio 1. Record or upload Audio 2 to compare.
+          </p>
+        )}
+        <div data-vg-reveal="" className="grid lg:grid-cols-2 gap-6 mb-6">
           <SpeakerAudioSlot
             inputId="ac-track-a"
             title="Audio 1 (Reference Recording)"
@@ -604,7 +640,7 @@ export default function AudioComparisonFeature() {
               cancelInFlight();
               stopSyncPlayback();
               workspace.resetSaveState();
-              setTrackA(null);
+              selection.current.A++; transferred.current = null; setTrackA(null);
               setWaveA(null);
               setSpecA(null);
               setAcousticsA(null);
@@ -638,7 +674,7 @@ export default function AudioComparisonFeature() {
               cancelInFlight();
               stopSyncPlayback();
               workspace.resetSaveState();
-              setTrackB(null);
+              selection.current.B++; setTrackB(null);
               setWaveB(null);
               setSpecB(null);
               setAcousticsB(null);
@@ -830,6 +866,12 @@ export default function AudioComparisonFeature() {
                   <ArrowRightLeft className="h-5 w-5 text-brand-300" />
                   Acoustic delta summary
                 </h3>
+                {!neuralResult && isAuthenticated && (
+                  <button type="button" onClick={() => handleDownloadComparisonPdf('share')}
+                    className="btn-secondary py-2 px-4 min-h-[38px] text-xs">
+                    <Share2 className="h-4 w-4" /> Share PDF
+                  </button>
+                )}
                 {!neuralResult && (
                   <button
                     type="button"

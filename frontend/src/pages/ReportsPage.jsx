@@ -202,12 +202,13 @@ export default function ReportsPage() {
   const handleActionPdf = async (report, mode) => {
     setErrorMsg('');
     try {
-      await exportSavedReportPdf(report, {
+      setNoticeMsg('');
+      const { action } = await exportSavedReportPdf(report, {
         isAuthenticated: isAuthenticatedTheme,
         userName: displayUsername,
         mode,
       });
-      if (accessToken && mode !== 'open') {
+      if (accessToken && action === 'download') {
         const updated = await recordReportDownload(accessToken, report.id);
         setData((prev) =>
           prev
@@ -219,9 +220,7 @@ export default function ReportsPage() {
             : prev
         );
       }
-      if (mode === 'share') {
-        setNoticeMsg(`Report "${report.title}" ready to share / saved locally.`);
-      }
+
     } catch (err) {
       setErrorMsg(err?.message || 'Unable to render saved PDF report.');
     }
@@ -557,7 +556,7 @@ export default function ReportsPage() {
                           onClick={() => handleActionPdf(selectedReport, 'share')}
                           className="btn-ghost py-1.5 px-2.5 min-h-[36px] text-xs"
                         >
-                          <Share2 className="h-3.5 w-3.5" /> Share
+                          <Share2 className="h-3.5 w-3.5" /> Share PDF
                         </button>
                         <button
                           type="button"
