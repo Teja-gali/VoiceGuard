@@ -3,9 +3,10 @@ import { Play, Pause, RotateCcw, RotateCw, Volume2 } from 'lucide-react';
 import './ClipPlayer.css';
 
 const valid = n => Number.isFinite(n) && n > 0;
-const clock = seconds => {
-  if (seconds > 0 && seconds < 1) return '00:00.' + Math.floor(seconds*10);
-  const n = Math.floor(seconds);
+export const clock = (seconds, total = seconds) => {
+  if (total > 0 && total < 0.98) return '00:00.' + Math.min(9,Math.floor(seconds*10));
+  // Compensate for fractional codec padding near a second boundary.
+  const n = Math.floor(seconds + 0.02);
   return [Math.floor(n / 60), n % 60].map(x => String(x).padStart(2, '0')).join(':');
 };
 
@@ -129,7 +130,7 @@ export default function ClipPlayer({ mediaRef, slot, meta, label, id, onPosition
       </div>
       <div className="vg-rail"><i /></div>
       <input type="range" min="0" max={total || 1} value={current} step="any" disabled={!total}
-        aria-label={'Seek '+label} aria-valuetext={clock(current)+' of '+clock(total)}
+        aria-label={'Seek '+label} aria-valuetext={clock(current,total)+' of '+clock(total)}
         onChange={e=>seek(e.target.valueAsNumber)}
         onKeyDown={e=>{
           if (['ArrowRight','ArrowLeft'].includes(e.key)) {
@@ -137,12 +138,12 @@ export default function ClipPlayer({ mediaRef, slot, meta, label, id, onPosition
           }
         }}/>
     </div>
-    <div className="vg-clock"><span>{clock(current)}</span><span>{total ? clock(total) : '--:--'}</span></div>
+    <div className="vg-clock"><span>{clock(current,total)}</span><span>{total ? clock(total) : '--:--'}</span></div>
     <div className="vg-transport">
       <div>
-        <button type="button" disabled={!total} aria-label={'Back 5 seconds '+label} onClick={()=>seek(current-5)}><RotateCcw size={15}/>5s</button>
+        <button type="button" disabled={!total} aria-label={'Back 5 seconds '+label} onClick={()=>seek(mediaRef.current.currentTime-5)}><RotateCcw size={15}/>5s</button>
         <button type="button" className="vg-play" aria-label={action+' '+label} data-testid={id+'-play-btn'} onClick={toggle}><Symbol size={16}/>{action}</button>
-        <button type="button" disabled={!total} aria-label={'Forward 5 seconds '+label} onClick={()=>seek(current+5)}>5s<RotateCw size={15}/></button>
+        <button type="button" disabled={!total} aria-label={'Forward 5 seconds '+label} onClick={()=>seek(mediaRef.current.currentTime+5)}>5s<RotateCw size={15}/></button>
       </div>
       <div>
         <select aria-label={'Playback speed '+label} value={speed} onChange={e=>{mediaRef.current.playbackRate=Number(e.target.value)}}>

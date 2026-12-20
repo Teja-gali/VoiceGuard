@@ -1,3 +1,4 @@
+import { clock as playbackClock } from '../components/ClipPlayer';
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useLocation, Link } from 'react-router-dom';
@@ -51,7 +52,7 @@ import {
   renderSpectrogramSnapshotDataUrl,
   renderWaveformSnapshotDataUrl,
 } from '../utils/pdfReport';
-import { formatDuration, formatFileSize } from '../utils';
+import { formatFileSize } from '../utils';
 import SpeakerAudioSlot from '../components/SpeakerAudioSlot';
 import AnalysisProgressPanel from '../components/AnalysisProgressPanel';
 import DetectionResultCard from '../components/DetectionResultCard';
@@ -1114,7 +1115,7 @@ export default function QuickAnalysisPage() {
                   Duration:{' '}
                   <strong>
                     {Number.isFinite(targetSlot.durationMs)
-                      ? formatDuration(targetSlot.durationMs)
+                      ? playbackClock(targetSlot.durationMs/1000)
                       : 'Resolving...'}
                   </strong>
                 </span>
